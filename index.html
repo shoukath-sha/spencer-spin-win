@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Spin &amp; Win Rewards | Spencer Mobiles</title>
+  <meta name="description" content="Spin the Spencer Mobiles reward wheel and discover exciting surprises including AirPods, Wired Headsets, Phone Cases, Screen Guards, and Purchase Vouchers.">
+  <meta name="theme-color" content="#161618">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23161618'/><path d='M16 4A12 12 0 0 0 16 28V16Z' fill='%23D61A21'/><path d='M16 4A12 12 0 0 1 16 28V16Z' fill='%23005C8C'/></svg>">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="https://spencermobile.com/IN/" class="brand-link" target="_blank" rel="noopener noreferrer" aria-label="Spencer Mobiles official website">
+        <img
+          src="./assets/logo.png"
+          alt="Spencer Mobiles"
+          class="brand-logo"
+          width="172"
+          height="32"
+          fetchpriority="high"
+        >
+      </a>
+
+      <nav class="header-nav" aria-label="Primary">
+        <ul class="nav-list">
+          <li><a href="#wheel-section" class="nav-link">Spin Wheel</a></li>
+          <li><a href="#prizes" class="nav-link">Rewards</a></li>
+          <li><a href="#how-to-participate" class="nav-link">How It Works</a></li>
+        </ul>
+      </nav>
+
+      <a
+        href="https://spencermobile.com/IN/"
+        class="header-store-link"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Visit Store
+        <svg aria-hidden="true" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 11L11 5M11 5H6M11 5V10" />
+        </svg>
+      </a>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section id="wheel-section" class="hero-section" aria-labelledby="hero-heading">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="campaign-label">
+            <span class="label-dot" aria-hidden="true"></span>
+            EXCLUSIVE CUSTOMER REWARDS
+          </p>
+
+          <h1 id="hero-heading" class="hero-title" tabindex="-1">
+            Spin the Wheel.<br>
+            <span class="hero-title-accent">Win Something Special!</span>
+          </h1>
+
+          <p class="hero-description">
+            Your next exciting surprise is just one spin away! Take your chance, spin the wheel, and discover exciting rewards from Spencer Mobiles.
+          </p>
+
+          <div class="hero-actions">
+            <button type="button" id="hero-spin-cta" class="btn-primary">
+              <span>SPIN &amp; WIN NOW</span>
+              <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 10h12M11 5l5 5-5 5" />
+              </svg>
+            </button>
+
+            <a href="#prizes" class="btn-secondary">Explore Rewards</a>
+          </div>
+
+          <ul class="hero-highlights" aria-label="Campaign highlights">
+            <li>
+              <span class="highlight-value">07</span>
+              <span class="highlight-label">Wheel Slots</span>
+            </li>
+            <li>
+              <span class="highlight-value">05</span>
+              <span class="highlight-label">Accessory Prizes</span>
+            </li>
+            <li>
+              <span class="highlight-value">Instant</span>
+              <span class="highlight-label">Result Reveal</span>
+            </li>
+          </ul>
+        </div>
+
+        <div class="wheel-stage" aria-label="Interactive prize wheel">
+          <div class="wheel-cabinet">
+            <div class="wheel-pointer-wrap" aria-hidden="true">
+              <svg id="wheel-pointer" class="wheel-pointer" viewBox="0 0 56 64" width="56" height="64">
+                <defs>
+                  <linearGradient id="pointer-grad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stop-color="#D61A21" />
+                    <stop offset="100%" stop-color="#9B1117" />
+                  </linearGradient>
+                </defs>
+                <path d="M28 60L10 22C7.5 16.8 11.2 10 17.2 10H38.8C44.8 10 48.5 16.8 46 22L28 60Z" fill="url(#pointer-grad)" stroke="#FFFFFF" stroke-width="3" stroke-linejoin="round" />
+                <circle cx="28" cy="21" r="6" fill="#FFFFFF" />
+                <circle cx="28" cy="21" r="2.8" fill="#161618" />
+              </svg>
+            </div>
+
+            <div class="wheel-frame">
+              <div class="wheel-rotor-wrap">
+                <svg
+                  id="prize-wheel-svg"
+                  class="wheel-svg"
+                  viewBox="0 0 600 600"
+                  role="img"
+                  aria-label="Spencer Mobiles Spin and Win wheel with 7 segments: AirPods, Wired Headset, Phone Case, Screen Guard, Purchase Voucher, and two Better Luck Next Time segments"
+                ></svg>
+              </div>
+
+              <button
+                type="button"
+                id="wheel-spin-btn"
+                class="wheel-hub-btn"
+                aria-label="Spin the prize wheel"
+              >
+                <span class="hub-ring" aria-hidden="true"></span>
+                <span class="hub-label">SPIN</span>
+              </button>
+            </div>
+
+            <p id="wheel-status" class="wheel-status" aria-live="polite">
+              Press SPIN to try your luck
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="prizes" class="section prizes-section" aria-labelledby="prizes-heading">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-eyebrow">CURATED CAMPAIGN REWARDS</p>
+          <h2 id="prizes-heading" class="section-title">Featured Prize Showcase</h2>
+          <p class="section-subtitle">
+            From everyday smartphone protection to signature audio gear and store vouchers, explore every reward featured on the Spencer Mobiles wheel.
+          </p>
+        </div>
+
+        <ul class="prizes-grid">
+          <li class="prize-card">
+            <div class="prize-media">
+              <img
+                src="./assets/prizes/airpods.png"
+                alt="Wireless AirPods with open charging case"
+                width="600"
+                height="600"
+                loading="lazy"
+              >
+            </div>
+            <div class="prize-body">
+              <span class="prize-tag">Audio</span>
+              <h3 class="prize-name">AirPods</h3>
+              <p class="prize-detail">True wireless earbuds with compact pocket charging case.</p>
+            </div>
+          </li>
+
+          <li class="prize-card">
+            <div class="prize-media">
+              <img
+                src="./assets/prizes/headset.png"
+                alt="Wired metallic in-ear stereo headset with braided cable"
+                width="600"
+                height="600"
+                loading="lazy"
+              >
+            </div>
+            <div class="prize-body">
+              <span class="prize-tag">Audio</span>
+              <h3 class="prize-name">Wired Headset</h3>
+              <p class="prize-detail">Precision-tuned wired earphones with inline mic control.</p>
+            </div>
+          </li>
+
+          <li class="prize-card">
+            <div class="prize-media">
+              <img
+                src="./assets/prizes/phone-case.png"
+                alt="Protective matte black magnetic smartphone case"
+                width="600"
+                height="600"
+                loading="lazy"
+              >
+            </div>
+            <div class="prize-body">
+              <span class="prize-tag">Protection</span>
+              <h3 class="prize-name">Phone Case</h3>
+              <p class="prize-detail">Shock-absorbent textured shell with raised camera bezel.</p>
+            </div>
+          </li>
+
+          <li class="prize-card">
+            <div class="prize-media">
+              <img
+                src="./assets/prizes/screen-guard.png"
+                alt="Ultra-clear tempered glass screen guard with microfiber cloth"
+                width="600"
+                height="600"
+                loading="lazy"
+              >
+            </div>
+            <div class="prize-body">
+              <span class="prize-tag">Display Care</span>
+              <h3 class="prize-name">Screen Guard</h3>
+              <p class="prize-detail">Edge-to-edge tempered glass shield for crystal clarity.</p>
+            </div>
+          </li>
+
+          <li class="prize-card">
+            <div class="prize-media">
+              <img
+                src="./assets/prizes/voucher.png"
+                alt="Spencer Mobiles VIP gift purchase voucher card"
+                width="600"
+                height="600"
+                loading="lazy"
+              >
+            </div>
+            <div class="prize-body">
+              <span class="prize-tag">Store Credit</span>
+              <h3 class="prize-name">Purchase Voucher</h3>
+              <p class="prize-detail">Redeemable savings towards accessories at Spencer Mobiles.</p>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="how-to-participate" class="section steps-section" aria-labelledby="steps-heading">
+      <div class="container">
+        <div class="section-header section-header--split">
+          <div>
+            <p class="section-eyebrow">SIMPLE PARTICIPATION</p>
+            <h2 id="steps-heading" class="section-title">How to Participate</h2>
+          </div>
+          <p class="section-subtitle">
+            Three effortless steps to test your luck at our exclusive customer rewards campaign.
+          </p>
+        </div>
+
+        <ol class="steps-grid">
+          <li class="step-item">
+            <span class="step-num" aria-hidden="true">01</span>
+            <h3 class="step-title">Visit Spencer Mobiles.</h3>
+            <p class="step-desc">Explore our latest smartphones, audio gear, and mobile accessories online or in-store.</p>
+          </li>
+
+          <li class="step-item">
+            <span class="step-num" aria-hidden="true">02</span>
+            <h3 class="step-title">Spin the Wheel.</h3>
+            <p class="step-desc">Tap the central SPIN button and watch the precision prize wheel come to a stop.</p>
+          </li>
+
+          <li class="step-item">
+            <span class="step-num" aria-hidden="true">03</span>
+            <h3 class="step-title">Discover Your Reward.</h3>
+            <p class="step-desc">View your instant spin outcome right away and celebrate every lucky win.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <a href="https://spencermobile.com/IN/" target="_blank" rel="noopener noreferrer" aria-label="Spencer Mobiles India">
+          <img
+            src="./assets/logo-white.png"
+            alt="Spencer Mobiles"
+            class="footer-logo"
+            width="160"
+            height="30"
+            loading="lazy"
+          >
+        </a>
+        <p class="footer-tagline">A little spin. A lot of excitement.</p>
+      </div>
+
+      <div class="footer-meta">
+        <a
+          href="https://spencermobile.com/IN/"
+          class="footer-website-link"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          spencermobile.com/IN/
+        </a>
+        <p class="footer-copy">Copyright &copy; 2026 Spencer Mobiles. All Rights Reserved.</p>
+      </div>
+    </div>
+  </footer>
+
+  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+
+  <dialog id="result-dialog" class="result-dialog" closedby="any" aria-labelledby="dialog-heading">
+    <form method="dialog" class="dialog-card" id="dialog-card">
+      <button
+        type="submit"
+        value="close"
+        class="dialog-close-btn"
+        aria-label="Close popup"
+      >
+        <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M5 5l10 10M15 5L5 15" />
+        </svg>
+      </button>
+
+      <div id="dialog-visual" class="dialog-visual"></div>
+
+      <p id="dialog-badge" class="dialog-badge"></p>
+      <h1 id="dialog-heading" class="dialog-heading"></h1>
+      <p id="dialog-message" class="dialog-message"></p>
+
+      <div class="dialog-actions">
+        <button type="submit" value="continue" id="dialog-continue-btn" class="btn-primary dialog-cta" autofocus>
+          CONTINUE
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="./script.js"></script>
+</body>
+</html>
