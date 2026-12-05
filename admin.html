@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Spin &amp; Gift Analytics | Spencer Mobiles</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23161618'/><path d='M16 4A12 12 0 0 0 16 28V16Z' fill='%23D61A21'/><path d='M16 4A12 12 0 0 1 16 28V16Z' fill='%23005C8C'/></svg>">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="./admin.css">
+</head>
+<body>
+  <header class="report-header">
+    <div class="container header-row">
+      <div class="header-brand">
+        <img
+          src="./assets/logo.png"
+          alt="Spencer Mobiles"
+          class="header-logo"
+          width="160"
+          height="24"
+        >
+        <span class="report-badge">Internal Spin &amp; Gift Report</span>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" id="refresh-report-btn" class="btn-outline">Refresh</button>
+        <button type="button" id="export-csv-btn" class="btn-solid">Export CSV</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container report-main">
+    <section class="intro-block" aria-labelledby="report-title">
+      <div>
+        <p class="eyebrow">CAMPAIGN OVERVIEW</p>
+        <h1 id="report-title" class="page-title">Spin &amp; Gift Distribution Details</h1>
+        <p class="page-subtitle">
+          Live breakdown of total wheel spins, awarded gifts, and spin-by-spin timestamps stored in this browser.
+        </p>
+      </div>
+      <p id="device-lock-pill" class="lock-pill"></p>
+    </section>
+
+    <section aria-label="Summary metrics">
+      <ul class="kpi-grid">
+        <li class="kpi-card">
+          <span class="kpi-label">Total Spins</span>
+          <strong id="kpi-total-spins" class="kpi-value">0</strong>
+          <span class="kpi-note">Completed wheel spins</span>
+        </li>
+        <li class="kpi-card kpi-card--accent">
+          <span class="kpi-label">Total Gifts Won</span>
+          <strong id="kpi-gifts-won" class="kpi-value">0</strong>
+          <span class="kpi-note">Phone Case awards (every 10th spin)</span>
+        </li>
+        <li class="kpi-card">
+          <span class="kpi-label">Better Luck Outcomes</span>
+          <strong id="kpi-better-luck" class="kpi-value">0</strong>
+          <span class="kpi-note">Non-winning spins</span>
+        </li>
+        <li class="kpi-card">
+          <span class="kpi-label">Next Guaranteed Gift</span>
+          <strong id="kpi-next-gift" class="kpi-value">Spin #10</strong>
+          <span id="kpi-next-note" class="kpi-note">10 spins remaining</span>
+        </li>
+      </ul>
+    </section>
+
+    <section class="panel" aria-labelledby="breakdown-heading">
+      <div class="panel-header">
+        <div>
+          <h2 id="breakdown-heading" class="panel-title">Gift Breakdown</h2>
+          <p class="panel-sub">All wheel gift categories and total award counts.</p>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Wheel Prize / Outcome</th>
+              <th scope="col">Category</th>
+              <th scope="col">Count</th>
+              <th scope="col">Share</th>
+            </tr>
+          </thead>
+          <tbody id="gift-breakdown-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="history-heading">
+      <div class="panel-header panel-header--controls">
+        <div>
+          <h2 id="history-heading" class="panel-title">Spin-by-Spin Log</h2>
+          <p class="panel-sub">Chronological record of every completed spin and its awarded gift.</p>
+        </div>
+
+        <div class="filter-group" role="group" aria-label="Filter spin log">
+          <button type="button" class="filter-btn is-active" data-filter="all">All Spins</button>
+          <button type="button" class="filter-btn" data-filter="wins">Gifts Won</button>
+          <button type="button" class="filter-btn" data-filter="losses">Better Luck</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Spin #</th>
+              <th scope="col">Gift / Outcome</th>
+              <th scope="col">Status</th>
+              <th scope="col">Date &amp; Time</th>
+            </tr>
+          </thead>
+          <tbody id="spin-history-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="./admin.js"></script>
+</body>
+</html>

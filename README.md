@@ -9,6 +9,9 @@ A standalone promotional Spin & Win web campaign built for **Spencer Mobiles** (
 ├── index.html
 ├── style.css
 ├── script.js
+├── admin.html
+├── admin.css
+├── admin.js
 ├── assets/
 │   ├── logo.png
 │   ├── logo-white.png
@@ -25,7 +28,9 @@ A standalone promotional Spin & Win web campaign built for **Spencer Mobiles** (
 
 - **Pure Web Stack:** Zero build dependencies, zero frameworks, runs directly in any modern browser.
 - **7-Segment Interactive SVG Wheel:** Features AirPods, Wired Headset, Phone Case, Screen Guard, Purchase Voucher, and two Better Luck Next Time segments with custom vector icons and smooth `requestAnimationFrame` deceleration.
+- **Strict One-Spin-Per-User Lock:** Each visitor can spin once (`localStorage` + persistent cookie lock). Re-entering or refreshing the site keeps the spin button disabled and blocks additional spins.
 - **Deterministic 10-Spin Prize Distribution:** Every 10th completed spin (`spinNumber % 10 === 0`) awards **Phone Case**, while spins `1–9`, `11–19`, `21–29`, etc. result in **Better Luck Next Time**, persisted via `localStorage`.
+- **Hidden Spin & Gift Report (`/admin.html`):** Unlinked internal analytics page (not exposed anywhere in the customer UI) showing total spins, gift counts, next guaranteed win milestone, spin-by-spin timestamps, filters, and CSV export.
 - **Accessible Result Modal:** Built with the native `<dialog>` element (`showModal()`, light-dismiss support, keyboard `Esc` handling, and confetti celebration on wins).
 - **Responsive Design:** Two-column desktop layout and vertically stacked mobile layout without horizontal overflow.
 

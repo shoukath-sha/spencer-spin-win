@@ -2,6 +2,11 @@
   'use strict';
 
   const STORAGE_KEY = 'spencer_spin_win_count';
+  const HISTORY_KEY = 'spencer_spin_history';
+  const USER_LOCK_KEY = 'spencer_user_has_spun';
+  const USER_RECORD_KEY = 'spencer_user_spin_record';
+  const USER_LOCK_COOKIE = 'spencer_user_spun';
+  const WHATSAPP_NUMBER = '918129804357';
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   /**
@@ -98,6 +103,8 @@
   const dialogBadge = document.getElementById('dialog-badge');
   const dialogHeading = document.getElementById('dialog-heading');
   const dialogMessage = document.getElementById('dialog-message');
+  const dialogWhatsappBox = document.getElementById('dialog-whatsapp-box');
+  const dialogWhatsappLink = document.getElementById('dialog-whatsapp-link');
   const confettiCanvas = document.getElementById('confetti-canvas');
 
   let completedSpins = loadSpinCount();
@@ -145,6 +152,109 @@
       window.localStorage.setItem(STORAGE_KEY, String(count));
     } catch {
       // Ignore storage errors in restricted browsing contexts
+    }
+  }
+
+  /**
+   * Check whether this user/browser has already used their single spin.
+   * Checks both localStorage and persistent cookie so quitting and re-entering stays locked.
+   * @returns {boolean}
+   */
+  function hasUserAlreadySpun() {
+    try {
+      if (window.localStorage.getItem(USER_LOCK_KEY) === 'true') {
+        return true;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    return document.cookie
+      .split(';')
+      .some((part) => part.trim() === `${USER_LOCK_COOKIE}=1`);
+  }
+
+  /**
+   * Load the user's recorded spin details if present.
+   * @returns {{ spinNumber: number, prize: string, timestamp: string } | null}
+   */
+  function loadUserSpinRecord() {
+    try {
+      const raw = window.localStorage.getItem(USER_RECORD_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.prize === 'string') {
+        return parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Lock the user permanently from spinning again (survives tab close / browser restart).
+   * @param {{ spinNumber: number, prize: string, timestamp: string } | null} record
+   */
+  function markUserAsSpun(record) {
+    try {
+      window.localStorage.setItem(USER_LOCK_KEY, 'true');
+      if (record) {
+        window.localStorage.setItem(USER_RECORD_KEY, JSON.stringify(record));
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    document.cookie = `${USER_LOCK_COOKIE}=1; max-age=31536000; path=/; SameSite=Lax`;
+  }
+
+  /**
+   * Append a completed spin entry to campaign history for the hidden report page.
+   * @param {{ spinNumber: number, prize: string, timestamp: string }} entry
+   */
+  function appendSpinHistory(entry) {
+    try {
+      const raw = window.localStorage.getItem(HISTORY_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      const history = Array.isArray(list) ? list : [];
+      history.push(entry);
+      window.localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  /**
+   * Lock both spin triggers and update status copy when the user has already spun.
+   * @param {{ spinNumber: number, prize: string, timestamp: string } | null} record
+   */
+  function applyLockedState(record) {
+    wheelSpinBtn.disabled = true;
+    wheelSpinBtn.setAttribute('aria-disabled', 'true');
+    wheelSpinBtn.classList.add('is-locked');
+    const hubLabel = wheelSpinBtn.querySelector('.hub-label');
+    if (hubLabel) {
+      hubLabel.textContent = 'USED';
+    }
+
+    heroSpinCta.disabled = true;
+    heroSpinCta.setAttribute('aria-disabled', 'true');
+    heroSpinCta.classList.add('is-locked');
+    const ctaText = heroSpinCta.querySelector('span');
+    if (ctaText) {
+      ctaText.textContent = 'ALREADY SPUN';
+    }
+
+    if (record && record.prize === 'Phone Case') {
+      wheelStatus.textContent =
+        'You have already used your 1 spin (Won: Phone Case). Thank you for participating!';
+    } else if (record && record.prize) {
+      wheelStatus.textContent =
+        `You have already used your 1 spin (Result: ${record.prize}). Thank you for participating!`;
+    } else {
+      wheelStatus.textContent =
+        'You have already used your one-time spin for this campaign.';
     }
   }
 
@@ -394,13 +504,18 @@
    * Execute a single wheel spin using requestAnimationFrame with realistic deceleration.
    */
   function handleSpinRequest() {
-    if (isSpinning || resultDialog.open) {
+    if (isSpinning || hasUserAlreadySpun() || resultDialog.open) {
+      if (hasUserAlreadySpun()) {
+        applyLockedState(loadUserSpinRecord());
+      }
       return;
     }
 
     isSpinning = true;
     wheelSpinBtn.disabled = true;
     heroSpinCta.disabled = true;
+    // Lock user immediately on spin initiation so refreshing mid-spin cannot grant extra spins
+    markUserAsSpun(null);
 
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const wheelStage = document.querySelector('.wheel-stage');
@@ -459,7 +574,7 @@
       currentRotation = finalRotation;
       wheelRotor.style.transform = `rotate(${currentRotation.toFixed(4)}deg)`;
 
-      // Persist spin counter only after the spin animation completes
+      // Persist spin counter and full spin record only after the spin animation completes
       completedSpins = nextSpinNumber;
       saveSpinCount(completedSpins);
 
@@ -468,15 +583,18 @@
         ? predeterminedPrize
         : predeterminedPrize;
 
-      wheelStatus.textContent = displayOutcome === 'Phone Case'
-        ? 'Winner: Phone Case!'
-        : 'Spin complete — try again anytime.';
+      const spinRecord = {
+        spinNumber: nextSpinNumber,
+        prize: displayOutcome,
+        timestamp: new Date().toISOString(),
+      };
+      markUserAsSpun(spinRecord);
+      appendSpinHistory(spinRecord);
 
       isSpinning = false;
-      wheelSpinBtn.disabled = false;
-      heroSpinCta.disabled = false;
+      applyLockedState(spinRecord);
 
-      openResultDialog(displayOutcome);
+      openResultDialog(displayOutcome, nextSpinNumber);
     }
 
     window.requestAnimationFrame(step);
@@ -485,7 +603,7 @@
   /**
    * Populate and display the native <dialog> modal with exact campaign messaging.
    */
-  function openResultDialog(prize) {
+  function openResultDialog(prize, spinNumber) {
     const isWin = prize === 'Phone Case';
 
     dialogVisual.replaceChildren();
@@ -500,13 +618,21 @@
       img.height = 600;
       dialogVisual.appendChild(img);
 
-      dialogBadge.textContent = 'PRIZE UNLOCKED';
+      dialogBadge.textContent = `PRIZE UNLOCKED • SPIN #${spinNumber}`;
       dialogHeading.textContent = "Congratulations! You've Won!";
       dialogMessage.textContent =
         'Your lucky spin has rewarded you with a Phone Case from Spencer Mobiles.';
 
+      const waText =
+        `Hi Spencer Mobiles! I won a ${prize} on Spin #${spinNumber} of the Spin & Win contest. Here is my winning screenshot.`;
+      dialogWhatsappLink.href =
+        `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(waText)}`;
+      dialogWhatsappBox.hidden = false;
+
       launchConfetti();
     } else {
+      dialogWhatsappBox.hidden = true;
+
       const svg = svgEl('svg', {
         viewBox: '0 0 48 48',
         width: 48,
@@ -711,6 +837,17 @@
   wheelSpinBtn.addEventListener('click', handleSpinRequest);
   heroSpinCta.addEventListener('click', handleSpinRequest);
 
-  // Initialize wheel graphics
+  // Initialize wheel graphics & enforce one-spin-per-user lock on load
   renderWheel();
+
+  if (hasUserAlreadySpun()) {
+    const existingRecord = loadUserSpinRecord();
+    if (existingRecord && existingRecord.prize) {
+      const idx = pickTargetSegmentIndex(existingRecord.prize, existingRecord.spinNumber || 1);
+      const sliceCenterDeg = (idx + 0.5) * SLICE_DEG;
+      currentRotation = (((360 - (sliceCenterDeg % 360)) % 360) + 360) % 360;
+      wheelRotor.style.transform = `rotate(${currentRotation.toFixed(4)}deg)`;
+    }
+    applyLockedState(existingRecord);
+  }
 })();
