@@ -447,6 +447,13 @@ create policy "Admins can update contest_settings"
   using (public.is_contest_admin())
   with check (public.is_contest_admin());
 
+-- Grant table privileges to authenticated role (RLS policies enforce row-level admin access)
+grant usage on schema public to authenticated;
+grant select on public.admin_users to authenticated;
+grant select, update on public.participants to authenticated;
+grant select, update on public.spin_records to authenticated;
+grant select, update on public.contest_settings to authenticated;
+
 -- Admin Users: authenticated users can check only their own row
 drop policy if exists "Users can check own admin role" on public.admin_users;
 create policy "Users can check own admin role"

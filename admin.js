@@ -433,7 +433,16 @@ async function verifyAdminSession(session) {
     .eq('id', session.user.id)
     .maybeSingle();
 
-  if (error || !adminRow) {
+  if (error) {
+    await supabase.auth.signOut();
+    authSection.hidden = false;
+    adminDashboard.hidden = true;
+    headerActions.hidden = true;
+    showAuthError(`Authorization check failed: ${error.message}${error.code ? ` (${error.code})` : ''}.`);
+    return false;
+  }
+
+  if (!adminRow) {
     await supabase.auth.signOut();
     authSection.hidden = false;
     adminDashboard.hidden = true;
