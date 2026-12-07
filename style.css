@@ -513,6 +513,28 @@ a {
   text-align: center;
 }
 
+.btn-win-reopen {
+  margin-block-start: 0.75rem;
+  padding: 0.55rem 1.15rem;
+  border: 1px solid rgba(21, 128, 61, 0.35);
+  border-radius: var(--radius-pill);
+  background-color: rgba(21, 128, 61, 0.08);
+  color: #166534;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.btn-win-reopen:hover {
+  background-color: rgba(21, 128, 61, 0.14);
+  border-color: #15803d;
+}
+
+.btn-win-reopen[hidden] {
+  display: none;
+}
+
 /* ==========================================================================
    Shared Section Framing
    ========================================================================== */
@@ -973,13 +995,18 @@ a {
   display: none;
 }
 
+.dialog-share-actions {
+  display: grid;
+  gap: 0.6rem;
+}
+
 .btn-whatsapp {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.6rem;
   inline-size: 100%;
-  min-block-size: 3.35rem;
+  min-block-size: 3.25rem;
   padding: 0.85rem 1.4rem;
   border: 0;
   border-radius: var(--radius-pill);
@@ -998,6 +1025,34 @@ a {
   box-shadow: 0 14px 28px -8px rgba(21, 128, 61, 0.56);
 }
 
+.btn-screenshot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  inline-size: 100%;
+  min-block-size: 2.95rem;
+  padding: 0.7rem 1.25rem;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-page);
+  color: var(--ink-primary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.btn-screenshot:hover {
+  background-color: var(--bg-muted);
+  border-color: var(--ink-primary);
+}
+
+.btn-screenshot:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .btn-whatsapp:hover {
     transform: translateY(-1px);
@@ -1005,9 +1060,9 @@ a {
 }
 
 .dialog-whatsapp-note {
-  margin: 0.5rem 0 0;
+  margin: 0.55rem 0 0;
   font-size: 0.8rem;
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--ink-muted);
 }
 

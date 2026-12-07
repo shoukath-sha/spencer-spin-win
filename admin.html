@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
   <title>Spin &amp; Gift Analytics | Spencer Mobiles</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23161618'/><path d='M16 4A12 12 0 0 0 16 28V16Z' fill='%23D61A21'/><path d='M16 4A12 12 0 0 1 16 28V16Z' fill='%23005C8C'/></svg>">
+  <link rel="icon"
+    href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23161618'/><path d='M16 4A12 12 0 0 0 16 28V16Z' fill='%23D61A21'/><path d='M16 4A12 12 0 0 1 16 28V16Z' fill='%23005C8C'/></svg>">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,23 +15,19 @@
 
   <link rel="stylesheet" href="./admin.css">
 </head>
+
 <body>
   <header class="report-header">
     <div class="container header-row">
       <div class="header-brand">
-        <img
-          src="./assets/logo.png"
-          alt="Spencer Mobiles"
-          class="header-logo"
-          width="160"
-          height="24"
-        >
+        <img src="./assets/logo.png" alt="Spencer Mobiles" class="header-logo" width="160" height="24">
         <span class="report-badge">Internal Spin &amp; Gift Report</span>
       </div>
 
       <div class="header-actions">
         <button type="button" id="refresh-report-btn" class="btn-outline">Refresh</button>
         <button type="button" id="export-csv-btn" class="btn-solid">Export CSV</button>
+        <button type="button" id="reset-data-btn" class="btn-danger">Reset Database</button>
       </div>
     </div>
   </header>
@@ -40,11 +38,16 @@
         <p class="eyebrow">CAMPAIGN OVERVIEW</p>
         <h1 id="report-title" class="page-title">Spin &amp; Gift Distribution Details</h1>
         <p class="page-subtitle">
-          Live breakdown of total wheel spins, awarded gifts, and spin-by-spin timestamps stored in this browser.
+          Live breakdown of total wheel spins, awarded gifts, and spin-by-spin timestamps.
         </p>
       </div>
-      <p id="device-lock-pill" class="lock-pill"></p>
+      <div class="status-pills">
+        <p id="storage-mode-pill" class="storage-pill">Checking storage...</p>
+        <p id="device-lock-pill" class="lock-pill"></p>
+      </div>
     </section>
+
+    <p id="admin-status-msg" class="admin-status" aria-live="polite" hidden></p>
 
     <section aria-label="Summary metrics">
       <ul class="kpi-grid">
@@ -124,6 +127,21 @@
     </section>
   </main>
 
+  <dialog id="reset-confirm-dialog" class="confirm-dialog" aria-labelledby="reset-dialog-title">
+    <form method="dialog" class="confirm-card">
+      <h1 id="reset-dialog-title" class="confirm-title">Reset all spin data?</h1>
+      <p class="confirm-desc">
+        This will permanently clear total spin counts, gift history, and active browser spin locks so visitors can spin
+        again.
+      </p>
+      <div class="confirm-actions">
+        <button type="submit" value="cancel" class="btn-outline" autofocus>Cancel</button>
+        <button type="submit" value="confirm" class="btn-danger">Reset All Data</button>
+      </div>
+    </form>
+  </dialog>
+
   <script src="./admin.js"></script>
 </body>
+
 </html>

@@ -34,6 +34,16 @@ A standalone promotional Spin & Win web campaign built for **Spencer Mobiles** (
 - **Accessible Result Modal:** Built with the native `<dialog>` element (`showModal()`, light-dismiss support, keyboard `Esc` handling, and confetti celebration on wins).
 - **Responsive Design:** Two-column desktop layout and vertically stacked mobile layout without horizontal overflow.
 
+## Running Locally (Shared JSON Database)
+
+Run the included zero-dependency Node.js server to enable shared persistent storage (`data/spins.json`) across all visitors, tabs, and the hidden `/admin.html` report:
+
+```bash
+node server.mjs
+```
+
+Then open `http://127.0.0.1:4173/` (customer wheel) or `http://127.0.0.1:4173/admin.html` (internal spin & gift report with database reset). If deployed as static files without the Node server, the app automatically falls back to `localStorage`, cookies, and `IndexedDB`.
+
 ## Deploying to Vercel
 
 This project is ready for direct static deployment on Vercel with no build step:
