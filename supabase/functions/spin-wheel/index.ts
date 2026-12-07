@@ -257,11 +257,17 @@ Deno.serve(async (req) => {
     const { data: settings, error } = await supabaseAdmin
       .from('contest_settings')
       .select('contest_status')
-      .eq('id', 1)
-      .single();
+      .order('id', { ascending: true })
+      .limit(1)
+      .maybeSingle();
 
-    if (error || !settings) {
+    if (error) {
+      console.error('contest_settings status error:', error.code, error.message);
       return respond({ ok: false, code: 'DB_ERROR', message: 'Unable to load contest status.' }, 500);
+    }
+
+    if (!settings) {
+      return respond({ ok: false, code: 'CONTEST_CONFIG_MISSING', message: 'Contest settings row is missing.' }, 500);
     }
 
     return respond({ ok: true, contestStatus: settings.contest_status });
@@ -303,12 +309,21 @@ Deno.serve(async (req) => {
   const { data: contestRow, error: settingsError } = await supabaseAdmin
     .from('contest_settings')
     .select('contest_status')
-    .eq('id', 1)
-    .single();
+    .order('id', { ascending: true })
+    .limit(1)
+    .maybeSingle();
 
-  if (settingsError || !contestRow) {
+  if (settingsError) {
+    console.error('contest_settings verify error:', settingsError.code, settingsError.message);
     return respond(
       { ok: false, code: 'DB_ERROR', message: 'Unable to verify contest status. Please try again.' },
+      500
+    );
+  }
+
+  if (!contestRow) {
+    return respond(
+      { ok: false, code: 'CONTEST_CONFIG_MISSING', message: 'Contest settings have not been initialized in contest_settings.' },
       500
     );
   }
