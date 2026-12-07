@@ -1,400 +1,601 @@
-(() => {
-  'use strict';
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
-  const STORAGE_KEY = 'spencer_spin_win_count';
-  const HISTORY_KEY = 'spencer_spin_history';
-  const USER_LOCK_KEY = 'spencer_user_has_spun';
-  const USER_RECORD_KEY = 'spencer_user_spin_record';
-  const CAMPAIGN_ID_KEY = 'spencer_campaign_id';
-  const USER_LOCK_COOKIE = 'spencer_user_spun';
-  const SYNC_CHANNEL_NAME = 'spencer_spin_sync';
-  const IDB_NAME = 'spencer_spin_win_db';
-  const IDB_STORE = 'lock_state';
+const CONFIG = window.SPENCER_CONFIG || {};
+const SUPABASE_URL = String(CONFIG.SUPABASE_URL || '').replace(/\/+$/, '');
+const SUPABASE_ANON_KEY = String(CONFIG.SUPABASE_ANON_KEY || '');
 
-  const PRIZE_CATALOG = [
-    { name: 'Phone Case', category: 'Protection' },
-    { name: 'AirPods', category: 'Audio' },
-    { name: 'Wired Headset', category: 'Audio' },
-    { name: 'Screen Guard', category: 'Display Care' },
-    { name: 'Purchase Voucher', category: 'Store Credit' },
-    { name: 'Better Luck Next Time', category: 'Non-Winning' },
+const PRIZE_CATALOG = [
+  { name: 'Phone Case', category: 'Protection' },
+  { name: 'AirPods', category: 'Audio' },
+  { name: 'Wired Headset', category: 'Audio' },
+  { name: 'Screen Guard', category: 'Display Care' },
+  { name: 'Purchase Voucher', category: 'Store Credit' },
+  { name: 'Better Luck Next Time', category: 'Non-Winning' },
+];
+
+const CLAIM_STATUS_OPTIONS = [
+  'Pending',
+  'Screenshot Received',
+  'Verified',
+  'Rejected',
+  'Delivered',
+  'Not Applicable',
+];
+
+const VERIFICATION_OPTIONS = ['Unverified', 'Pending', 'Verified', 'Rejected'];
+const DELIVERY_OPTIONS = ['Not Applicable', 'Pending', 'Delivered'];
+
+// DOM references
+const authSection = document.getElementById('admin-auth-section');
+const adminDashboard = document.getElementById('admin-dashboard');
+const headerActions = document.getElementById('admin-header-actions');
+const adminUserPill = document.getElementById('admin-user-pill');
+const loginForm = document.getElementById('admin-login-form');
+const emailInput = document.getElementById('admin-email');
+const passwordInput = document.getElementById('admin-password');
+const togglePasswordBtn = document.getElementById('toggle-password-btn');
+const loginBtn = document.getElementById('admin-login-btn');
+const authErrorMsg = document.getElementById('auth-error-msg');
+const signoutBtn = document.getElementById('signout-btn');
+const refreshBtn = document.getElementById('refresh-report-btn');
+const exportCsvBtn = document.getElementById('export-csv-btn');
+const adminStatusMsg = document.getElementById('admin-status-msg');
+
+const contestStatusSelect = document.getElementById('contest-status-select');
+const saveContestStatusBtn = document.getElementById('save-contest-status-btn');
+
+const kpiTotalParticipants = document.getElementById('kpi-total-participants');
+const kpiTotalSpins = document.getElementById('kpi-total-spins');
+const kpiWinningSpins = document.getElementById('kpi-winning-spins');
+const kpiLosingSpins = document.getElementById('kpi-losing-spins');
+const kpiAirpods = document.getElementById('kpi-airpods');
+const kpiHeadsets = document.getElementById('kpi-headsets');
+const kpiPhoneCases = document.getElementById('kpi-phone-cases');
+const kpiScreenGuards = document.getElementById('kpi-screen-guards');
+const kpiVouchers = document.getElementById('kpi-vouchers');
+
+const inventoryBody = document.getElementById('inventory-body');
+const recordsBody = document.getElementById('participant-records-body');
+
+const filterPhone = document.getElementById('filter-phone');
+const filterPrize = document.getElementById('filter-prize');
+const filterDate = document.getElementById('filter-date');
+const filterClaimStatus = document.getElementById('filter-claim-status');
+const clearFiltersBtn = document.getElementById('clear-filters-btn');
+
+const detailDialog = document.getElementById('participant-detail-dialog');
+const detailList = document.getElementById('participant-detail-list');
+
+let allSpinRecords = [];
+let allParticipants = [];
+let contestSettings = null;
+let statusTimer = null;
+
+const isConfigured = Boolean(
+  SUPABASE_URL &&
+  SUPABASE_ANON_KEY &&
+  !SUPABASE_URL.includes('YOUR_PROJECT_REF') &&
+  !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_')
+);
+
+const supabase = isConfigured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null;
+
+function showAuthError(message) {
+  if (!message) {
+    authErrorMsg.textContent = '';
+    authErrorMsg.hidden = true;
+    return;
+  }
+  authErrorMsg.textContent = message;
+  authErrorMsg.hidden = false;
+}
+
+function showDashboardStatus(message, isError = false) {
+  if (!adminStatusMsg) return;
+  adminStatusMsg.textContent = message;
+  adminStatusMsg.className = isError ? 'admin-status is-error' : 'admin-status';
+  adminStatusMsg.hidden = false;
+  window.clearTimeout(statusTimer);
+  statusTimer = window.setTimeout(() => {
+    adminStatusMsg.hidden = true;
+  }, 5000);
+}
+
+function formatDateTime(iso) {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+function toLocalDateKey(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function createSelect(options, currentValue, ariaLabel) {
+  const select = document.createElement('select');
+  select.className = 'table-select';
+  select.setAttribute('aria-label', ariaLabel);
+  for (const opt of options) {
+    const optionEl = document.createElement('option');
+    optionEl.value = opt;
+    optionEl.textContent = opt;
+    if (opt === currentValue) {
+      optionEl.selected = true;
+    }
+    select.appendChild(optionEl);
+  }
+  return select;
+}
+
+function getFilteredRecords() {
+  const phoneQuery = filterPhone.value.trim().toLowerCase();
+  const prizeFilter = filterPrize.value;
+  const dateFilter = filterDate.value;
+  const claimFilter = filterClaimStatus.value;
+
+  return allSpinRecords.filter((rec) => {
+    const phone = String(rec.participant_phone || '').toLowerCase();
+    if (phoneQuery && !phone.includes(phoneQuery)) return false;
+    if (prizeFilter !== 'all' && rec.prize_name !== prizeFilter) return false;
+    if (claimFilter !== 'all' && rec.prize_claim_status !== claimFilter) return false;
+    if (dateFilter && toLocalDateKey(rec.created_at) !== dateFilter) return false;
+    return true;
+  });
+}
+
+function renderSummaryAndInventory() {
+  const totalParticipants = allParticipants.length;
+  const totalSpins = allSpinRecords.length;
+
+  const counts = new Map();
+  for (const item of PRIZE_CATALOG) {
+    counts.set(item.name, 0);
+  }
+
+  let winningSpins = 0;
+  let losingSpins = 0;
+
+  for (const rec of allSpinRecords) {
+    const name = rec.prize_name || 'Better Luck Next Time';
+    counts.set(name, (counts.get(name) || 0) + 1);
+    if (name === 'Better Luck Next Time') {
+      losingSpins += 1;
+    } else {
+      winningSpins += 1;
+    }
+  }
+
+  kpiTotalParticipants.textContent = String(totalParticipants);
+  kpiTotalSpins.textContent = String(totalSpins);
+  kpiWinningSpins.textContent = String(winningSpins);
+  kpiLosingSpins.textContent = String(losingSpins);
+
+  kpiAirpods.textContent = String(counts.get('AirPods') || 0);
+  kpiHeadsets.textContent = String(counts.get('Wired Headset') || 0);
+  kpiPhoneCases.textContent = String(counts.get('Phone Case') || 0);
+  kpiScreenGuards.textContent = String(counts.get('Screen Guard') || 0);
+  kpiVouchers.textContent = String(counts.get('Purchase Voucher') || 0);
+
+  if (contestSettings && contestStatusSelect) {
+    contestStatusSelect.value = contestSettings.contest_status || 'active';
+  }
+
+  const inventory = (contestSettings && contestSettings.remaining_prize_inventory) || {};
+  inventoryBody.replaceChildren();
+
+  for (const item of PRIZE_CATALOG) {
+    const wonCount = counts.get(item.name) || 0;
+    const share = totalSpins > 0 ? `${((wonCount / totalSpins) * 100).toFixed(1)}%` : '0.0%';
+    const remainingVal = item.name === 'Better Luck Next Time'
+      ? 'Unlimited'
+      : Object.prototype.hasOwnProperty.call(inventory, item.name)
+        ? String(inventory[item.name])
+        : '0';
+
+    const tr = document.createElement('tr');
+    const tdName = document.createElement('td');
+    tdName.textContent = item.name;
+    const tdCat = document.createElement('td');
+    tdCat.textContent = item.category;
+    const tdWon = document.createElement('td');
+    tdWon.textContent = String(wonCount);
+    const tdShare = document.createElement('td');
+    tdShare.textContent = share;
+    const tdRem = document.createElement('td');
+    tdRem.textContent = remainingVal;
+
+    tr.append(tdName, tdCat, tdWon, tdShare, tdRem);
+    inventoryBody.appendChild(tr);
+  }
+}
+
+function openParticipantDetail(record) {
+  detailList.replaceChildren();
+  const fields = [
+    ['Mobile Number', record.participant_phone || '—'],
+    ['Participant ID', record.participant_id || '—'],
+    ['Spin Number', `#${record.spin_number}`],
+    ['Prize Won', record.prize_name],
+    ['Category', record.prize_category],
+    ['Participated At', formatDateTime(record.created_at)],
+    ['Terms Accepted', record.terms_accepted ? `Yes (${formatDateTime(record.terms_accepted_at)})` : 'No'],
+    ['Claim Status', record.prize_claim_status],
+    ['Verification Status', record.verification_status],
+    ['Delivery Status', record.delivery_status],
   ];
 
-  const kpiTotalSpins = document.getElementById('kpi-total-spins');
-  const kpiGiftsWon = document.getElementById('kpi-gifts-won');
-  const kpiBetterLuck = document.getElementById('kpi-better-luck');
-  const kpiNextGift = document.getElementById('kpi-next-gift');
-  const kpiNextNote = document.getElementById('kpi-next-note');
-  const storageModePill = document.getElementById('storage-mode-pill');
-  const deviceLockPill = document.getElementById('device-lock-pill');
-  const adminStatusMsg = document.getElementById('admin-status-msg');
-  const giftBreakdownBody = document.getElementById('gift-breakdown-body');
-  const spinHistoryBody = document.getElementById('spin-history-body');
-  const refreshBtn = document.getElementById('refresh-report-btn');
-  const exportCsvBtn = document.getElementById('export-csv-btn');
-  const resetDataBtn = document.getElementById('reset-data-btn');
-  const resetConfirmDialog = document.getElementById('reset-confirm-dialog');
-  const filterButtons = Array.from(document.querySelectorAll('.filter-btn'));
-
-  const syncChannel = typeof window.BroadcastChannel === 'function'
-    ? new window.BroadcastChannel(SYNC_CHANNEL_NAME)
-    : null;
-
-  let activeFilter = 'all';
-  let currentHistory = [];
-  let statusHideTimer = null;
-
-  function showStatusMessage(text) {
-    if (!adminStatusMsg) return;
-    adminStatusMsg.textContent = text;
-    adminStatusMsg.hidden = false;
-    window.clearTimeout(statusHideTimer);
-    statusHideTimer = window.setTimeout(() => {
-      adminStatusMsg.hidden = true;
-    }, 5000);
+  for (const [label, value] of fields) {
+    const row = document.createElement('div');
+    row.className = 'detail-row';
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.textContent = String(value);
+    row.append(dt, dd);
+    detailList.appendChild(row);
   }
 
-  function readLocalSpinCount() {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      const parsed = raw === null ? 0 : Number.parseInt(raw, 10);
-      return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-    } catch {
-      return 0;
-    }
+  detailDialog.returnValue = '';
+  detailDialog.showModal();
+}
+
+function renderRecordsTable() {
+  const filtered = getFilteredRecords();
+  recordsBody.replaceChildren();
+
+  if (filtered.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 9;
+    td.className = 'empty-cell';
+    td.textContent = 'No participant records match your filters.';
+    tr.appendChild(td);
+    recordsBody.appendChild(tr);
+    return;
   }
 
-  function readLocalHistory(totalCount) {
-    try {
-      const raw = window.localStorage.getItem(HISTORY_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
-      }
-    } catch {
-      // Fallback below if history is unavailable
-    }
+  for (const rec of filtered) {
+    const tr = document.createElement('tr');
 
-    const fallback = [];
-    for (let i = 1; i <= totalCount; i += 1) {
-      fallback.push({
-        spinNumber: i,
-        prize: i % 10 === 0 ? 'Phone Case' : 'Better Luck Next Time',
-        timestamp: '',
-      });
-    }
-    return fallback;
-  }
+    const tdSpin = document.createElement('td');
+    tdSpin.textContent = `#${rec.spin_number}`;
 
-  function isDeviceLocked() {
-    try {
-      if (window.localStorage.getItem(USER_LOCK_KEY) === 'true') {
-        return true;
-      }
-    } catch {
-      // Ignore storage error
-    }
-    return document.cookie
-      .split(';')
-      .some((part) => part.trim() === `${USER_LOCK_COOKIE}=1`);
-  }
+    const tdPhone = document.createElement('td');
+    tdPhone.textContent = rec.participant_phone || '—';
 
-  function clearIndexedDbLock() {
-    return new Promise((resolve) => {
-      if (!window.indexedDB) {
-        resolve();
-        return;
-      }
-      const req = window.indexedDB.open(IDB_NAME, 1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(IDB_STORE)) {
-          db.createObjectStore(IDB_STORE);
+    const tdPid = document.createElement('td');
+    tdPid.className = 'mono-cell';
+    tdPid.title = rec.participant_id;
+    tdPid.textContent = `${String(rec.participant_id).slice(0, 8)}…`;
+
+    const tdPrize = document.createElement('td');
+    tdPrize.textContent = rec.prize_name;
+
+    const tdTime = document.createElement('td');
+    tdTime.textContent = formatDateTime(rec.created_at);
+
+    const claimSelect = createSelect(
+      CLAIM_STATUS_OPTIONS,
+      rec.prize_claim_status,
+      `Claim status for spin ${rec.spin_number}`
+    );
+    const tdClaim = document.createElement('td');
+    tdClaim.appendChild(claimSelect);
+
+    const verifSelect = createSelect(
+      VERIFICATION_OPTIONS,
+      rec.verification_status,
+      `Verification status for spin ${rec.spin_number}`
+    );
+    const tdVerif = document.createElement('td');
+    tdVerif.appendChild(verifSelect);
+
+    const delivSelect = createSelect(
+      DELIVERY_OPTIONS,
+      rec.delivery_status,
+      `Delivery status for spin ${rec.spin_number}`
+    );
+    const tdDeliv = document.createElement('td');
+    tdDeliv.appendChild(delivSelect);
+
+    const tdActions = document.createElement('td');
+    const actionWrap = document.createElement('div');
+    actionWrap.className = 'row-actions';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn-save-row';
+    saveBtn.textContent = 'Save';
+    saveBtn.addEventListener('click', async () => {
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving…';
+      try {
+        const { error } = await supabase
+          .from('spin_records')
+          .update({
+            prize_claim_status: claimSelect.value,
+            verification_status: verifSelect.value,
+            delivery_status: delivSelect.value,
+          })
+          .eq('id', rec.id);
+
+        if (error) {
+          showDashboardStatus(`Failed to update Spin #${rec.spin_number}: ${error.message}`, true);
+          return;
         }
-      };
-      req.onsuccess = () => {
-        try {
-          const db = req.result;
-          const tx = db.transaction(IDB_STORE, 'readwrite');
-          tx.objectStore(IDB_STORE).delete('user_lock');
-          tx.oncomplete = () => {
-            db.close();
-            resolve();
-          };
-          tx.onerror = () => {
-            db.close();
-            resolve();
-          };
-        } catch {
-          resolve();
-        }
-      };
-      req.onerror = () => resolve();
+
+        rec.prize_claim_status = claimSelect.value;
+        rec.verification_status = verifSelect.value;
+        rec.delivery_status = delivSelect.value;
+        showDashboardStatus(`Updated claim & verification status for Spin #${rec.spin_number}.`);
+      } finally {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Save';
+      }
     });
+
+    const viewBtn = document.createElement('button');
+    viewBtn.type = 'button';
+    viewBtn.className = 'btn-outline';
+    viewBtn.style.minBlockSize = '2.15rem';
+    viewBtn.style.padding = '0.3rem 0.75rem';
+    viewBtn.style.fontSize = '0.8rem';
+    viewBtn.textContent = 'View';
+    viewBtn.addEventListener('click', () => openParticipantDetail(rec));
+
+    actionWrap.append(saveBtn, viewBtn);
+    tdActions.appendChild(actionWrap);
+
+    tr.append(
+      tdSpin,
+      tdPhone,
+      tdPid,
+      tdPrize,
+      tdTime,
+      tdClaim,
+      tdVerif,
+      tdDeliv,
+      tdActions
+    );
+    recordsBody.appendChild(tr);
   }
+}
 
-  async function fetchReportData() {
-    try {
-      const response = await fetch('/api/admin/report', { cache: 'no-store' });
-      if (response.ok) {
-        const data = await response.json();
-        if (data && data.storageMode === 'server') {
-          return {
-            mode: 'server',
-            totalSpins: Number.isFinite(data.totalSpins) ? data.totalSpins : 0,
-            history: Array.isArray(data.spins) ? data.spins : [],
-          };
-        }
-      }
-    } catch {
-      // Fall back to localStorage when static
-    }
+async function loadDashboardData() {
+  if (!supabase) return;
 
-    const storedCount = readLocalSpinCount();
-    const localHistory = readLocalHistory(storedCount);
-    return {
-      mode: 'local',
-      totalSpins: Math.max(storedCount, localHistory.length),
-      history: localHistory,
-    };
-  }
+  refreshBtn.disabled = true;
+  try {
+    const [settingsRes, participantsRes, spinsRes] = await Promise.all([
+      supabase.from('contest_settings').select('*').eq('id', 1).single(),
+      supabase
+        .from('participants')
+        .select('id, phone_number, created_at, terms_accepted, terms_accepted_at, participation_status')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('spin_records')
+        .select('id, participant_id, spin_number, prize_name, prize_category, created_at, prize_claim_status, verification_status, delivery_status')
+        .order('spin_number', { ascending: false }),
+    ]);
 
-  function formatTimestamp(iso) {
-    if (!iso) return 'Recorded prior to timestamp log';
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) return iso;
-    return date.toLocaleString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
-  }
-
-  async function renderReport() {
-    const report = await fetchReportData();
-    const history = report.history;
-    const totalSpins = Math.max(report.totalSpins, history.length);
-    currentHistory = history;
-
-    if (storageModePill) {
-      if (report.mode === 'server') {
-        storageModePill.textContent = 'Storage: Shared Server Database';
-        storageModePill.className = 'storage-pill storage-pill--server';
-      } else {
-        storageModePill.textContent = 'Storage: Browser Local Storage';
-        storageModePill.className = 'storage-pill';
-      }
-    }
-
-    const counts = new Map();
-    for (const item of PRIZE_CATALOG) {
-      counts.set(item.name, 0);
-    }
-
-    let giftsWon = 0;
-    let betterLuckCount = 0;
-
-    for (const entry of history) {
-      const name = entry.prize || 'Better Luck Next Time';
-      counts.set(name, (counts.get(name) || 0) + 1);
-      if (name === 'Better Luck Next Time') {
-        betterLuckCount += 1;
-      } else {
-        giftsWon += 1;
-      }
-    }
-
-    const remainder = totalSpins % 10;
-    const spinsUntilNextGift = remainder === 0 ? 10 : 10 - remainder;
-    const nextGiftSpinNumber = totalSpins + spinsUntilNextGift;
-
-    kpiTotalSpins.textContent = String(totalSpins);
-    kpiGiftsWon.textContent = String(giftsWon);
-    kpiBetterLuck.textContent = String(betterLuckCount);
-    kpiNextGift.textContent = `Spin #${nextGiftSpinNumber}`;
-    kpiNextNote.textContent =
-      spinsUntilNextGift === 1
-        ? '1 spin remaining (next spin wins!)'
-        : `${spinsUntilNextGift} spins remaining`;
-
-    const locked = isDeviceLocked();
-    deviceLockPill.textContent = locked
-      ? 'This Browser: Locked (1 spin used)'
-      : 'This Browser: Ready (0 spins used)';
-    deviceLockPill.className = locked ? 'lock-pill lock-pill--locked' : 'lock-pill';
-
-    // Gift breakdown table
-    giftBreakdownBody.replaceChildren();
-    for (const item of PRIZE_CATALOG) {
-      const count = counts.get(item.name) || 0;
-      const share = totalSpins > 0 ? `${((count / totalSpins) * 100).toFixed(1)}%` : '0.0%';
-
-      const tr = document.createElement('tr');
-
-      const tdName = document.createElement('td');
-      tdName.textContent = item.name;
-
-      const tdCat = document.createElement('td');
-      tdCat.textContent = item.category;
-
-      const tdCount = document.createElement('td');
-      tdCount.textContent = String(count);
-
-      const tdShare = document.createElement('td');
-      tdShare.textContent = share;
-
-      tr.append(tdName, tdCat, tdCount, tdShare);
-      giftBreakdownBody.appendChild(tr);
-    }
-
-    // Spin history table (newest first)
-    const filtered = history
-      .slice()
-      .reverse()
-      .filter((entry) => {
-        if (activeFilter === 'wins') return entry.prize !== 'Better Luck Next Time';
-        if (activeFilter === 'losses') return entry.prize === 'Better Luck Next Time';
-        return true;
-      });
-
-    spinHistoryBody.replaceChildren();
-    if (filtered.length === 0) {
-      const tr = document.createElement('tr');
-      const td = document.createElement('td');
-      td.colSpan = 4;
-      td.className = 'empty-cell';
-      td.textContent = 'No spin records match the selected view yet.';
-      tr.appendChild(td);
-      spinHistoryBody.appendChild(tr);
+    if (settingsRes.error || participantsRes.error || spinsRes.error) {
+      const err = settingsRes.error || participantsRes.error || spinsRes.error;
+      showDashboardStatus(`Error loading data: ${err.message}`, true);
       return;
     }
 
-    for (const entry of filtered) {
-      const tr = document.createElement('tr');
-      const isWin = entry.prize !== 'Better Luck Next Time';
+    contestSettings = settingsRes.data;
+    allParticipants = participantsRes.data || [];
 
-      const tdNum = document.createElement('td');
-      tdNum.textContent = `#${entry.spinNumber}`;
+    const participantById = new Map(allParticipants.map((p) => [p.id, p]));
+    allSpinRecords = (spinsRes.data || []).map((sr) => {
+      const p = participantById.get(sr.participant_id);
+      return {
+        ...sr,
+        participant_phone: p ? p.phone_number : 'Unknown',
+        terms_accepted: p ? p.terms_accepted : false,
+        terms_accepted_at: p ? p.terms_accepted_at : null,
+      };
+    });
 
-      const tdPrize = document.createElement('td');
-      tdPrize.textContent = entry.prize;
+    renderSummaryAndInventory();
+    renderRecordsTable();
+  } finally {
+    refreshBtn.disabled = false;
+  }
+}
 
-      const tdStatus = document.createElement('td');
-      const pill = document.createElement('span');
-      pill.className = isWin ? 'status-pill status-pill--win' : 'status-pill status-pill--loss';
-      pill.textContent = isWin ? 'Gift Won' : 'No Gift';
-      tdStatus.appendChild(pill);
+async function verifyAdminSession(session) {
+  if (!supabase || !session?.user) {
+    authSection.hidden = false;
+    adminDashboard.hidden = true;
+    headerActions.hidden = true;
+    return false;
+  }
 
-      const tdTime = document.createElement('td');
-      tdTime.textContent = formatTimestamp(entry.timestamp);
+  const { data: adminRow, error } = await supabase
+    .from('admin_users')
+    .select('id, admin_role')
+    .eq('id', session.user.id)
+    .maybeSingle();
 
-      tr.append(tdNum, tdPrize, tdStatus, tdTime);
-      spinHistoryBody.appendChild(tr);
+  if (error || !adminRow) {
+    await supabase.auth.signOut();
+    authSection.hidden = false;
+    adminDashboard.hidden = true;
+    headerActions.hidden = true;
+    showAuthError('Access denied: this user is not authorized in admin_users.');
+    return false;
+  }
+
+  showAuthError('');
+  authSection.hidden = true;
+  adminDashboard.hidden = false;
+  headerActions.hidden = false;
+  adminUserPill.textContent = `${session.user.email} (${adminRow.admin_role})`;
+
+  await loadDashboardData();
+  return true;
+}
+
+function exportFilteredCsv() {
+  const rows = getFilteredRecords();
+  const header = [
+    'Spin Number',
+    'Mobile Number',
+    'Participant ID',
+    'Prize Won',
+    'Category',
+    'Participated At',
+    'Prize Claim Status',
+    'Verification Status',
+    'Delivery Status',
+  ];
+
+  const lines = [header.join(',')];
+  const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+
+  for (const r of rows) {
+    lines.push([
+      r.spin_number,
+      escapeCsv(r.participant_phone),
+      escapeCsv(r.participant_id),
+      escapeCsv(r.prize_name),
+      escapeCsv(r.prize_category),
+      escapeCsv(r.created_at),
+      escapeCsv(r.prize_claim_status),
+      escapeCsv(r.verification_status),
+      escapeCsv(r.delivery_status),
+    ].join(','));
+  }
+
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `spencer-spin-contest-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.URL.revokeObjectURL(url);
+}
+
+// Password visibility toggle
+if (togglePasswordBtn && passwordInput) {
+  togglePasswordBtn.addEventListener('click', () => {
+    const isHidden = passwordInput.type === 'password';
+    passwordInput.type = isHidden ? 'text' : 'password';
+    togglePasswordBtn.setAttribute('aria-pressed', String(isHidden));
+    togglePasswordBtn.setAttribute('aria-label', isHidden ? 'Hide password' : 'Show password');
+    togglePasswordBtn.textContent = isHidden ? 'Hide' : 'Show';
+  });
+}
+
+// Login submit
+loginForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  showAuthError('');
+
+  if (!supabase) {
+    showAuthError('Supabase is not configured in config.js yet. Add SUPABASE_URL and SUPABASE_ANON_KEY.');
+    return;
+  }
+
+  const email = emailInput.value.trim();
+  const password = passwordInput.value;
+
+  if (!email) {
+    showAuthError('Please enter your administrator email.');
+    emailInput.focus();
+    return;
+  }
+  if (!password) {
+    showAuthError('Please enter your password.');
+    passwordInput.focus();
+    return;
+  }
+
+  loginBtn.disabled = true;
+  loginBtn.textContent = 'Signing In…';
+
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) {
+      showAuthError(error.message || 'Invalid email or password.');
+      return;
     }
+    await verifyAdminSession(data.session);
+  } finally {
+    loginBtn.disabled = false;
+    loginBtn.textContent = 'Sign In to Dashboard';
   }
+});
 
-  async function resetDatabase() {
-    if (resetDataBtn) resetDataBtn.disabled = true;
-    let nextCampaignId = '';
+signoutBtn.addEventListener('click', async () => {
+  if (!supabase) return;
+  await supabase.auth.signOut();
+  allSpinRecords = [];
+  allParticipants = [];
+  await verifyAdminSession(null);
+});
 
-    try {
-      try {
-        const res = await fetch('/api/reset', { method: 'POST', cache: 'no-store' });
-        if (res.ok) {
-          const data = await res.json();
-          nextCampaignId = data.campaignId || '';
-        }
-      } catch {
-        // Static mode: continue clearing local browser storage
-      }
+refreshBtn.addEventListener('click', loadDashboardData);
+exportCsvBtn.addEventListener('click', exportFilteredCsv);
 
-      try {
-        window.localStorage.removeItem(STORAGE_KEY);
-        window.localStorage.removeItem(HISTORY_KEY);
-        window.localStorage.removeItem(USER_LOCK_KEY);
-        window.localStorage.removeItem(USER_RECORD_KEY);
-        if (nextCampaignId) {
-          window.localStorage.setItem(CAMPAIGN_ID_KEY, nextCampaignId);
-        } else {
-          window.localStorage.removeItem(CAMPAIGN_ID_KEY);
-        }
-      } catch {
-        // Ignore storage errors
-      }
+saveContestStatusBtn.addEventListener('click', async () => {
+  if (!supabase) return;
+  saveContestStatusBtn.disabled = true;
+  try {
+    const nextStatus = contestStatusSelect.value;
+    const { error } = await supabase
+      .from('contest_settings')
+      .update({ contest_status: nextStatus, updated_at: new Date().toISOString() })
+      .eq('id', 1);
 
-      document.cookie = `${USER_LOCK_COOKIE}=; max-age=0; path=/; SameSite=Lax`;
-      await clearIndexedDbLock();
-
-      if (syncChannel) {
-        syncChannel.postMessage({ type: 'database-reset', campaignId: nextCampaignId });
-      }
-
-      await renderReport();
-      showStatusMessage('Database reset complete. Spin counts, gift logs, and browser locks have been cleared.');
-    } finally {
-      if (resetDataBtn) resetDataBtn.disabled = false;
+    if (error) {
+      showDashboardStatus(`Failed to update contest status: ${error.message}`, true);
+      return;
     }
-  }
-
-  function exportCsv() {
-    const history = currentHistory;
-    const lines = ['Spin Number,Gift / Outcome,Status,Timestamp'];
-    for (const entry of history) {
-      const status = entry.prize !== 'Better Luck Next Time' ? 'Gift Won' : 'No Gift';
-      const safePrize = `"${String(entry.prize || '').replace(/"/g, '""')}"`;
-      const safeTime = `"${String(entry.timestamp || '').replace(/"/g, '""')}"`;
-      lines.push(`${entry.spinNumber},${safePrize},${status},${safeTime}`);
+    if (contestSettings) {
+      contestSettings.contest_status = nextStatus;
     }
-
-    const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = window.URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'spencer-spin-report.csv';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.URL.revokeObjectURL(url);
+    showDashboardStatus(`Contest status updated to "${nextStatus}".`);
+  } finally {
+    saveContestStatusBtn.disabled = false;
   }
+});
 
-  for (const btn of filterButtons) {
-    btn.addEventListener('click', () => {
-      activeFilter = btn.dataset.filter || 'all';
-      for (const b of filterButtons) {
-        b.classList.toggle('is-active', b === btn);
-      }
-      renderReport();
-    });
-  }
+for (const el of [filterPhone, filterPrize, filterDate, filterClaimStatus]) {
+  el.addEventListener('input', renderRecordsTable);
+  el.addEventListener('change', renderRecordsTable);
+}
 
-  refreshBtn.addEventListener('click', renderReport);
-  exportCsvBtn.addEventListener('click', exportCsv);
+clearFiltersBtn.addEventListener('click', () => {
+  filterPhone.value = '';
+  filterPrize.value = 'all';
+  filterDate.value = '';
+  filterClaimStatus.value = 'all';
+  renderRecordsTable();
+});
 
-  if (resetDataBtn && resetConfirmDialog) {
-    resetDataBtn.addEventListener('click', () => {
-      resetConfirmDialog.returnValue = '';
-      resetConfirmDialog.showModal();
-    });
-
-    resetConfirmDialog.addEventListener('close', () => {
-      const action = resetConfirmDialog.returnValue;
-      resetConfirmDialog.returnValue = '';
-      if (action === 'confirm') {
-        resetDatabase();
-      }
-    });
-  }
-
-  if (syncChannel) {
-    syncChannel.addEventListener('message', () => {
-      renderReport();
-    });
-  }
-
-  window.addEventListener('storage', renderReport);
-
-  renderReport();
-})();
+// Initialize auth session on page load
+if (!supabase) {
+  showAuthError('Supabase is not configured in config.js yet. Add SUPABASE_URL and SUPABASE_ANON_KEY.');
+} else {
+  const { data } = await supabase.auth.getSession();
+  await verifyAdminSession(data.session);
+}

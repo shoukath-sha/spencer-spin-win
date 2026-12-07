@@ -1,18 +1,13 @@
 (() => {
   'use strict';
 
-  const STORAGE_KEY = 'spencer_spin_win_count';
-  const HISTORY_KEY = 'spencer_spin_history';
-  const USER_LOCK_KEY = 'spencer_user_has_spun';
-  const USER_RECORD_KEY = 'spencer_user_spin_record';
-  const VISITOR_ID_KEY = 'spencer_visitor_id';
-  const CAMPAIGN_ID_KEY = 'spencer_campaign_id';
-  const USER_LOCK_COOKIE = 'spencer_user_spun';
-  const VISITOR_COOKIE = 'spencer_visitor_id';
-  const SYNC_CHANNEL_NAME = 'spencer_spin_sync';
-  const IDB_NAME = 'spencer_spin_win_db';
-  const IDB_STORE = 'lock_state';
-  const WHATSAPP_NUMBER = '918129804357';
+  const CONFIG = window.SPENCER_CONFIG || {};
+  const SUPABASE_URL = String(CONFIG.SUPABASE_URL || '').replace(/\/+$/, '');
+  const SUPABASE_ANON_KEY = String(CONFIG.SUPABASE_ANON_KEY || '');
+  const EDGE_FUNCTION_NAME = String(CONFIG.EDGE_FUNCTION_NAME || 'spin-wheel');
+  const WHATSAPP_NUMBER = String(CONFIG.WHATSAPP_NUMBER || '918129804357').replace(/[^\d]/g, '');
+  const DEFAULT_COUNTRY_CODE = String(CONFIG.DEFAULT_COUNTRY_CODE || '+91');
+  const TURNSTILE_SITE_KEY = String(CONFIG.TURNSTILE_SITE_KEY || '').trim();
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   /**
@@ -90,6 +85,14 @@
     },
   ];
 
+  const PRIZE_IMAGES = {
+    'Phone Case': './assets/prizes/phone-case.png',
+    AirPods: './assets/prizes/airpods.png',
+    'Wired Headset': './assets/prizes/headset.png',
+    'Screen Guard': './assets/prizes/screen-guard.png',
+    'Purchase Voucher': './assets/prizes/voucher.png',
+  };
+
   const SLICE_DEG = 360 / SEGMENTS.length;
   const CX = 300;
   const CY = 300;
@@ -104,6 +107,19 @@
   const heroSpinCta = document.getElementById('hero-spin-cta');
   const wheelStatus = document.getElementById('wheel-status');
   const viewWinCardBtn = document.getElementById('view-win-card-btn');
+
+  const registrationForm = document.getElementById('registration-form');
+  const countryCodeSelect = document.getElementById('country-code');
+  const phoneInput = document.getElementById('phone-input');
+  const phoneError = document.getElementById('phone-error');
+  const termsCheckbox = document.getElementById('terms-checkbox');
+  const termsError = document.getElementById('terms-error');
+  const openTermsBtn = document.getElementById('open-terms-btn');
+  const registerSubmitBtn = document.getElementById('register-submit-btn');
+  const changeNumberBtn = document.getElementById('change-number-btn');
+  const registrationStatus = document.getElementById('registration-status');
+  const turnstileContainer = document.getElementById('turnstile-container');
+
   const resultDialog = document.getElementById('result-dialog');
   const dialogForm = document.getElementById('dialog-card');
   const dialogVisual = document.getElementById('dialog-visual');
@@ -112,486 +128,375 @@
   const dialogMessage = document.getElementById('dialog-message');
   const dialogWhatsappBox = document.getElementById('dialog-whatsapp-box');
   const dialogWhatsappLink = document.getElementById('dialog-whatsapp-link');
-  const dialogShareScreenshotBtn = document.getElementById('dialog-share-screenshot-btn');
-  const dialogScreenshotStatus = document.getElementById('dialog-screenshot-status');
   const confettiCanvas = document.getElementById('confetti-canvas');
 
-  let completedSpins = loadSpinCount();
+  const termsDialog = document.getElementById('terms-dialog');
+
   let currentRotation = 0;
   let isSpinning = false;
+  let isSubmittingRegistration = false;
+  let hasCompletedSessionSpin = false;
   let pointerResetTimer = null;
   let confettiAnimId = null;
-  let activeWinRecord = null;
-  let serverAvailable = null;
+  let phoneEdited = false;
 
-  const syncChannel = typeof window.BroadcastChannel === 'function'
-    ? new window.BroadcastChannel(SYNC_CHANNEL_NAME)
-    : null;
+  let registeredParticipant = null; // { phoneNumber, countryCode, idempotencyKey }
+  let confirmedWinResult = null; // { phoneNumber, spinNumber, prizeName }
+  let turnstileToken = '';
+  let turnstileWidgetId = null;
 
-  /**
-   * Fixed 10-spin repeating prize distribution.
-   * Every 10th completed spin rewards "Phone Case"; all other spins return "Better Luck Next Time".
-   *
-   * @param {number} spinNumber - 1-based spin attempt number
-   * @returns {"Phone Case" | "Better Luck Next Time"}
-   */
-  function getPrize(spinNumber) {
-    if (spinNumber % 10 === 0) {
-      return 'Phone Case';
-    }
-
-    return 'Better Luck Next Time';
+  if (countryCodeSelect && DEFAULT_COUNTRY_CODE) {
+    countryCodeSelect.value = DEFAULT_COUNTRY_CODE;
   }
 
-  /**
-   * Read persisted spin count from localStorage safely.
-   * @returns {number}
-   */
-  function loadSpinCount() {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (raw === null) return 0;
-      const parsed = Number.parseInt(raw, 10);
-      return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-    } catch {
-      return 0;
-    }
+  function isSupabaseConfigured() {
+    return Boolean(
+      SUPABASE_URL &&
+      SUPABASE_ANON_KEY &&
+      !SUPABASE_URL.includes('YOUR_PROJECT_REF') &&
+      !SUPABASE_ANON_KEY.includes('YOUR_SUPABASE_')
+    );
   }
 
-  /**
-   * Persist completed spin count in localStorage.
-   * @param {number} count
-   */
-  function saveSpinCount(count) {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, String(count));
-    } catch {
-      // Ignore storage errors in restricted browsing contexts
-    }
+  function getEdgeFunctionUrl() {
+    return `${SUPABASE_URL}/functions/v1/${EDGE_FUNCTION_NAME}`;
   }
 
-  function readCookie(name) {
-    const prefix = `${name}=`;
-    for (const part of document.cookie.split(';')) {
-      const trimmed = part.trim();
-      if (trimmed.startsWith(prefix)) {
-        return decodeURIComponent(trimmed.slice(prefix.length));
-      }
-    }
-    return '';
-  }
-
-  function generateVisitorId() {
+  function createIdempotencyKey() {
     if (window.crypto?.randomUUID) {
       return window.crypto.randomUUID();
     }
-    return `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+    return `spin_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
   }
 
-  function getOrCreateVisitorId() {
-    let visitorId = '';
-    try {
-      visitorId = window.localStorage.getItem(VISITOR_ID_KEY) || '';
-    } catch {
-      visitorId = '';
+  /**
+   * Normalize mobile number into E.164 international format (+91 default).
+   */
+  function normalizePhoneNumber(rawPhone, rawCountryCode) {
+    const raw = String(rawPhone || '').trim().replace(/[\s\-().]/g, '');
+    if (!raw) {
+      return { valid: false, normalized: '', error: 'Please enter your mobile number.' };
     }
-    if (!visitorId) {
-      visitorId = readCookie(VISITOR_COOKIE);
-    }
-    if (!visitorId) {
-      visitorId = generateVisitorId();
-    }
-    try {
-      window.localStorage.setItem(VISITOR_ID_KEY, visitorId);
-    } catch {
-      // Ignore storage errors
-    }
-    document.cookie = `${VISITOR_COOKIE}=${encodeURIComponent(visitorId)}; max-age=31536000; path=/; SameSite=Lax`;
-    return visitorId;
-  }
 
-  function openLockDb() {
-    return new Promise((resolve, reject) => {
-      if (!window.indexedDB) {
-        reject(new Error('IndexedDB unavailable'));
-        return;
-      }
-      const req = window.indexedDB.open(IDB_NAME, 1);
-      req.onupgradeneeded = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(IDB_STORE)) {
-          db.createObjectStore(IDB_STORE);
+    const code = /^\+[1-9]\d{0,3}$/.test(String(rawCountryCode || '').trim())
+      ? String(rawCountryCode).trim()
+      : '+91';
+
+    let normalized = raw;
+    if (normalized.startsWith('00')) {
+      normalized = `+${normalized.slice(2)}`;
+    }
+
+    if (!normalized.startsWith('+')) {
+      const digits = normalized.replace(/^0+/, '');
+      if (code === '+91') {
+        if (!/^[6-9]\d{9}$/.test(digits)) {
+          return {
+            valid: false,
+            normalized: '',
+            error: 'Enter a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.',
+          };
         }
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-  }
-
-  async function idbGetLock() {
-    try {
-      const db = await openLockDb();
-      return await new Promise((resolve) => {
-        const tx = db.transaction(IDB_STORE, 'readonly');
-        const req = tx.objectStore(IDB_STORE).get('user_lock');
-        req.onsuccess = () => {
-          db.close();
-          resolve(req.result || null);
-        };
-        req.onerror = () => {
-          db.close();
-          resolve(null);
-        };
-      });
-    } catch {
-      return null;
-    }
-  }
-
-  async function idbSetLock(payload) {
-    try {
-      const db = await openLockDb();
-      await new Promise((resolve) => {
-        const tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).put(payload, 'user_lock');
-        tx.oncomplete = () => {
-          db.close();
-          resolve();
-        };
-        tx.onerror = () => {
-          db.close();
-          resolve();
-        };
-      });
-    } catch {
-      // Ignore IndexedDB failures
-    }
-  }
-
-  async function idbClearLock() {
-    try {
-      const db = await openLockDb();
-      await new Promise((resolve) => {
-        const tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).delete('user_lock');
-        tx.oncomplete = () => {
-          db.close();
-          resolve();
-        };
-        tx.onerror = () => {
-          db.close();
-          resolve();
-        };
-      });
-    } catch {
-      // Ignore IndexedDB failures
-    }
-  }
-
-  /**
-   * Clear local spin state when the admin resets the campaign database.
-   */
-  async function clearLocalCampaignData(nextCampaignId) {
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-      window.localStorage.removeItem(HISTORY_KEY);
-      window.localStorage.removeItem(USER_LOCK_KEY);
-      window.localStorage.removeItem(USER_RECORD_KEY);
-      if (nextCampaignId) {
-        window.localStorage.setItem(CAMPAIGN_ID_KEY, nextCampaignId);
+        normalized = `+91${digits}`;
       } else {
-        window.localStorage.removeItem(CAMPAIGN_ID_KEY);
+        if (!/^\d{6,14}$/.test(digits)) {
+          return {
+            valid: false,
+            normalized: '',
+            error: 'Enter a valid mobile number (6 to 14 digits).',
+          };
+        }
+        normalized = `${code}${digits}`;
       }
-    } catch {
-      // Ignore storage errors
+    } else {
+      const digits = normalized.slice(1);
+      if (normalized.startsWith('+91')) {
+        const local = digits.slice(2).replace(/^0+/, '');
+        if (!/^[6-9]\d{9}$/.test(local)) {
+          return {
+            valid: false,
+            normalized: '',
+            error: 'Enter a valid 10-digit Indian mobile number (+91).',
+          };
+        }
+        normalized = `+91${local}`;
+      } else if (!/^[1-9]\d{6,14}$/.test(digits)) {
+        return {
+          valid: false,
+          normalized: '',
+          error: 'Enter a valid international mobile number.',
+        };
+      }
     }
 
-    document.cookie = `${USER_LOCK_COOKIE}=; max-age=0; path=/; SameSite=Lax`;
-    await idbClearLock();
-    completedSpins = 0;
-    activeWinRecord = null;
+    return { valid: true, normalized };
   }
 
-  /**
-   * Check whether this user/browser has already used their single spin.
-   * Checks both localStorage and persistent cookie so quitting and re-entering stays locked.
-   * @returns {boolean}
-   */
-  function hasUserAlreadySpun() {
-    try {
-      if (window.localStorage.getItem(USER_LOCK_KEY) === 'true') {
-        return true;
-      }
-    } catch {
-      // Ignore storage errors
+  function showPhoneError(msg) {
+    phoneInput.setAttribute('aria-invalid', 'true');
+    phoneError.textContent = msg;
+    phoneError.hidden = false;
+  }
+
+  function clearPhoneError() {
+    phoneInput.removeAttribute('aria-invalid');
+    phoneError.textContent = '';
+    phoneError.hidden = true;
+  }
+
+  function showTermsError(msg) {
+    termsCheckbox.setAttribute('aria-invalid', 'true');
+    termsError.textContent = msg;
+    termsError.hidden = false;
+  }
+
+  function clearTermsError() {
+    termsCheckbox.removeAttribute('aria-invalid');
+    termsError.textContent = '';
+    termsError.hidden = true;
+  }
+
+  function setRegistrationStatus(message, variant = 'neutral') {
+    if (!message) {
+      registrationStatus.textContent = '';
+      registrationStatus.hidden = true;
+      registrationStatus.className = 'registration-status';
+      return;
     }
 
-    return readCookie(USER_LOCK_COOKIE) === '1';
+    registrationStatus.textContent = message;
+    registrationStatus.hidden = false;
+    registrationStatus.className = variant === 'success'
+      ? 'registration-status is-success'
+      : variant === 'error'
+        ? 'registration-status is-error'
+        : 'registration-status';
   }
 
-  /**
-   * Load the user's recorded spin details if present.
-   * @returns {{ spinNumber: number, prize: string, timestamp: string } | null}
-   */
-  function loadUserSpinRecord() {
-    try {
-      const raw = window.localStorage.getItem(USER_RECORD_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed.prize === 'string') {
-        return parsed;
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  }
+  function setSpinControlsEnabled(enabled, labelOverride = '') {
+    wheelSpinBtn.disabled = !enabled;
+    heroSpinCta.disabled = isSpinning || hasCompletedSessionSpin;
+    wheelSpinBtn.classList.toggle('is-locked', hasCompletedSessionSpin);
+    heroSpinCta.classList.toggle('is-locked', hasCompletedSessionSpin);
 
-  /**
-   * Lock the user permanently from spinning again (survives tab close / browser restart).
-   * @param {{ spinNumber: number, prize: string, timestamp: string } | null} record
-   */
-  function markUserAsSpun(record) {
-    try {
-      window.localStorage.setItem(USER_LOCK_KEY, 'true');
-      if (record) {
-        window.localStorage.setItem(USER_RECORD_KEY, JSON.stringify(record));
-      }
-    } catch {
-      // Ignore storage errors
-    }
-
-    document.cookie = `${USER_LOCK_COOKIE}=1; max-age=31536000; path=/; SameSite=Lax`;
-    idbSetLock({ locked: true, record: record || null });
-  }
-
-  /**
-   * Append a completed spin entry to campaign history for the hidden report page.
-   * @param {{ spinNumber: number, prize: string, timestamp: string }} entry
-   */
-  function appendSpinHistory(entry) {
-    try {
-      const raw = window.localStorage.getItem(HISTORY_KEY);
-      const list = raw ? JSON.parse(raw) : [];
-      const history = Array.isArray(list) ? list : [];
-      const exists = history.some((item) => item && item.spinNumber === entry.spinNumber);
-      if (!exists) {
-        history.push(entry);
-        window.localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }
-
-  /**
-   * Restore unlocked UI state (used after admin database reset).
-   */
-  function applyUnlockedState() {
-    activeWinRecord = null;
-    wheelSpinBtn.disabled = false;
-    wheelSpinBtn.removeAttribute('aria-disabled');
-    wheelSpinBtn.classList.remove('is-locked');
     const hubLabel = wheelSpinBtn.querySelector('.hub-label');
     if (hubLabel) {
-      hubLabel.textContent = 'SPIN';
+      hubLabel.textContent = labelOverride || (hasCompletedSessionSpin ? 'USED' : 'SPIN');
     }
 
-    heroSpinCta.disabled = false;
-    heroSpinCta.removeAttribute('aria-disabled');
-    heroSpinCta.classList.remove('is-locked');
     const ctaText = heroSpinCta.querySelector('span');
     if (ctaText) {
-      ctaText.textContent = 'SPIN & WIN NOW';
-    }
-
-    wheelStatus.textContent = 'Press SPIN to try your luck';
-    if (viewWinCardBtn) {
-      viewWinCardBtn.hidden = true;
+      ctaText.textContent = hasCompletedSessionSpin ? 'ALREADY SPUN' : 'SPIN & WIN NOW';
     }
   }
 
-  /**
-   * Lock both spin triggers and update status copy when the user has already spun.
-   * @param {{ spinNumber: number, prize: string, timestamp: string } | null} record
-   */
-  function applyLockedState(record) {
-    wheelSpinBtn.disabled = true;
+  function lockAfterCompletedSpin(result) {
+    hasCompletedSessionSpin = true;
+    setSpinControlsEnabled(false, 'USED');
     wheelSpinBtn.setAttribute('aria-disabled', 'true');
-    wheelSpinBtn.classList.add('is-locked');
-    const hubLabel = wheelSpinBtn.querySelector('.hub-label');
-    if (hubLabel) {
-      hubLabel.textContent = 'USED';
-    }
-
-    heroSpinCta.disabled = true;
     heroSpinCta.setAttribute('aria-disabled', 'true');
-    heroSpinCta.classList.add('is-locked');
-    const ctaText = heroSpinCta.querySelector('span');
-    if (ctaText) {
-      ctaText.textContent = 'ALREADY SPUN';
-    }
 
-    if (record && record.prize === 'Phone Case') {
-      activeWinRecord = record;
+    if (registerSubmitBtn) registerSubmitBtn.disabled = true;
+    if (changeNumberBtn) changeNumberBtn.hidden = true;
+
+    const isWin = result && result.prizeName && result.prizeName !== 'Better Luck Next Time';
+    if (isWin) {
+      confirmedWinResult = result;
       wheelStatus.textContent =
-        'You have already used your 1 spin (Won: Phone Case). Thank you for participating!';
+        `Confirmed Spin #${result.spinNumber} (${result.phoneNumber}): Won ${result.prizeName}!`;
       if (viewWinCardBtn) {
         viewWinCardBtn.hidden = false;
       }
-    } else if (record && record.prize) {
-      activeWinRecord = null;
+    } else if (result) {
+      confirmedWinResult = null;
       wheelStatus.textContent =
-        `You have already used your 1 spin (Result: ${record.prize}). Thank you for participating!`;
-      if (viewWinCardBtn) {
-        viewWinCardBtn.hidden = true;
-      }
-    } else {
-      activeWinRecord = null;
-      wheelStatus.textContent =
-        'You have already used your one-time spin for this campaign.';
+        `Confirmed Spin #${result.spinNumber} (${result.phoneNumber}): Better Luck Next Time. Thank you for participating!`;
       if (viewWinCardBtn) {
         viewWinCardBtn.hidden = true;
       }
     }
   }
 
-  /**
-   * Position the wheel cleanly on the user's already-spun segment without animation.
-   */
-  function alignWheelToRecord(record) {
-    if (!record || !record.prize) return;
-    const idx = pickTargetSegmentIndex(record.prize, record.spinNumber || 1);
-    const sliceCenterDeg = (idx + 0.5) * SLICE_DEG;
-    currentRotation = (((360 - (sliceCenterDeg % 360)) % 360) + 360) % 360;
-    wheelRotor.style.transform = `rotate(${currentRotation.toFixed(4)}deg)`;
-  }
+  async function callSpinEdgeFunction(payload) {
+    if (!isSupabaseConfigured()) {
+      return {
+        ok: false,
+        status: 500,
+        data: {
+          ok: false,
+          code: 'NOT_CONFIGURED',
+          message: 'Supabase project is not configured in config.js yet. Please add SUPABASE_URL and SUPABASE_ANON_KEY.',
+        },
+      };
+    }
 
-  /**
-   * Sync local state with the Node server database when available.
-   */
-  async function syncWithServer() {
-    const visitorId = getOrCreateVisitorId();
     try {
-      const response = await fetch(`/api/state?visitorId=${encodeURIComponent(visitorId)}`, {
+      const headers = {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_ANON_KEY,
+        'x-client-info': 'spencer-spin-win-web/1.0',
+      };
+      // Send Bearer token when using a legacy JWT anon key (publishable keys use apikey header)
+      if (SUPABASE_ANON_KEY.startsWith('eyJ')) {
+        headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
+      }
+
+      const response = await fetch(getEdgeFunctionUrl(), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
         cache: 'no-store',
       });
-      if (!response.ok) {
-        serverAvailable = false;
-        return;
-      }
-      const data = await response.json();
-      if (!data || data.storageMode !== 'server') {
-        serverAvailable = false;
-        return;
-      }
-      serverAvailable = true;
-      if (isSpinning) return;
 
-      let storedCampaignId = '';
-      try {
-        storedCampaignId = window.localStorage.getItem(CAMPAIGN_ID_KEY) || '';
-      } catch {
-        storedCampaignId = '';
-      }
-
-      if (storedCampaignId && data.campaignId && storedCampaignId !== data.campaignId) {
-        await clearLocalCampaignData(data.campaignId);
-        applyUnlockedState();
-      } else if (data.campaignId) {
-        try {
-          window.localStorage.setItem(CAMPAIGN_ID_KEY, data.campaignId);
-        } catch {
-          // Ignore storage errors
-        }
-      }
-
-      if (Number.isFinite(data.totalSpins)) {
-        completedSpins = data.totalSpins;
-        saveSpinCount(completedSpins);
-      }
-
-      if (data.hasSpun && data.visitorRecord) {
-        markUserAsSpun(data.visitorRecord);
-        appendSpinHistory(data.visitorRecord);
-        alignWheelToRecord(data.visitorRecord);
-        applyLockedState(data.visitorRecord);
-      } else if (data.totalSpins === 0 && !data.hasSpun && hasUserAlreadySpun()) {
-        // Server database was reset before this browser stored campaignId
-        await clearLocalCampaignData(data.campaignId);
-        applyUnlockedState();
-      }
+      const data = await response.json().catch(() => ({}));
+      return { ok: response.ok && Boolean(data.ok), status: response.status, data };
     } catch {
-      serverAvailable = false;
+      return {
+        ok: false,
+        status: 0,
+        data: {
+          ok: false,
+          code: 'NETWORK_ERROR',
+          message: 'Network error while connecting to the contest server. Please check your internet connection and try again.',
+        },
+      };
     }
   }
 
-  /**
-   * Allocate the next spin atomically on the server (or fall back to localStorage when static).
-   */
-  async function allocateSpinRecord() {
-    const visitorId = getOrCreateVisitorId();
-    if (serverAvailable !== false) {
-      try {
-        const response = await fetch('/api/spin', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ visitorId }),
-          cache: 'no-store',
+  function initTurnstileIfConfigured() {
+    if (!TURNSTILE_SITE_KEY || !turnstileContainer) return;
+    turnstileContainer.hidden = false;
+
+    const script = document.createElement('script');
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      if (window.turnstile && turnstileWidgetId === null) {
+        turnstileWidgetId = window.turnstile.render(turnstileContainer, {
+          sitekey: TURNSTILE_SITE_KEY,
+          callback: (token) => {
+            turnstileToken = token || '';
+          },
+          'expired-callback': () => {
+            turnstileToken = '';
+          },
         });
-
-        if (response.status === 409) {
-          const conflict = await response.json();
-          serverAvailable = true;
-          if (Number.isFinite(conflict.totalSpins)) {
-            completedSpins = conflict.totalSpins;
-            saveSpinCount(completedSpins);
-          }
-          if (conflict.record) {
-            markUserAsSpun(conflict.record);
-            appendSpinHistory(conflict.record);
-          }
-          return { locked: true, record: conflict.record || null };
-        }
-
-        if (response.ok) {
-          const data = await response.json();
-          serverAvailable = true;
-          if (data.campaignId) {
-            try {
-              window.localStorage.setItem(CAMPAIGN_ID_KEY, data.campaignId);
-            } catch {
-              // Ignore storage errors
-            }
-          }
-          if (Number.isFinite(data.totalSpins)) {
-            completedSpins = data.totalSpins;
-            saveSpinCount(completedSpins);
-          }
-          if (data.record) {
-            markUserAsSpun(data.record);
-            appendSpinHistory(data.record);
-            return { locked: false, record: data.record };
-          }
-        }
-      } catch {
-        serverAvailable = false;
       }
+    };
+    document.head.appendChild(script);
+  }
+
+  async function checkContestStatusOnLoad() {
+    if (!isSupabaseConfigured()) {
+      wheelStatus.textContent = 'Register your mobile number to unlock SPIN (configure Supabase in config.js)';
+      return;
     }
 
-    // Static fallback when no backend server is attached
-    const nextSpinNumber = loadSpinCount() + 1;
-    const prize = getPrize(nextSpinNumber);
-    const localRecord = {
-      spinNumber: nextSpinNumber,
-      prize,
-      timestamp: new Date().toISOString(),
-    };
-    completedSpins = nextSpinNumber;
-    saveSpinCount(completedSpins);
-    markUserAsSpun(localRecord);
-    appendSpinHistory(localRecord);
-    return { locked: false, record: localRecord };
+    const res = await callSpinEdgeFunction({ action: 'status' });
+    if (res.ok && res.data.contestStatus !== 'active') {
+      setRegistrationStatus('The Spencer Mobiles Spinning Wheel Contest is currently closed.', 'error');
+      wheelStatus.textContent = 'Contest is currently closed.';
+      if (registerSubmitBtn) registerSubmitBtn.disabled = true;
+      setSpinControlsEnabled(false);
+    }
+  }
+
+  function validateRegistrationInputs() {
+    let firstInvalid = null;
+
+    const phoneCheck = normalizePhoneNumber(phoneInput.value, countryCodeSelect.value);
+    if (!phoneCheck.valid) {
+      showPhoneError(phoneCheck.error);
+      firstInvalid = phoneInput;
+    } else {
+      clearPhoneError();
+    }
+
+    if (!termsCheckbox.checked) {
+      showTermsError('Please accept the Contest Terms & Conditions to continue.');
+      if (!firstInvalid) firstInvalid = termsCheckbox;
+    } else {
+      clearTermsError();
+    }
+
+    if (firstInvalid) {
+      firstInvalid.focus();
+      return null;
+    }
+
+    return phoneCheck;
+  }
+
+  async function handleRegistrationSubmit(event) {
+    event.preventDefault();
+    if (isSpinning || isSubmittingRegistration || hasCompletedSessionSpin) return;
+
+    const phoneCheck = validateRegistrationInputs();
+    if (!phoneCheck) return;
+
+    isSubmittingRegistration = true;
+    registerSubmitBtn.disabled = true;
+    registerSubmitBtn.textContent = 'Checking Eligibility...';
+    setRegistrationStatus('Checking your mobile number with the contest database...', 'neutral');
+
+    try {
+      const res = await callSpinEdgeFunction({
+        action: 'register',
+        phoneNumber: phoneCheck.normalized,
+        countryCode: countryCodeSelect.value,
+        termsAccepted: true,
+      });
+
+      if (!res.ok) {
+        const msg = res.data?.message || 'Unable to register your mobile number. Please try again.';
+        setRegistrationStatus(msg, 'error');
+        registeredParticipant = null;
+        setSpinControlsEnabled(false);
+        return;
+      }
+
+      registeredParticipant = {
+        phoneNumber: res.data.phoneNumber || phoneCheck.normalized,
+        countryCode: countryCodeSelect.value,
+        idempotencyKey: createIdempotencyKey(),
+      };
+
+      registrationForm.classList.add('is-registered');
+      phoneInput.disabled = true;
+      countryCodeSelect.disabled = true;
+      termsCheckbox.disabled = true;
+      registerSubmitBtn.hidden = true;
+      changeNumberBtn.hidden = false;
+
+      setRegistrationStatus(
+        res.data.message ||
+          `Mobile number ${registeredParticipant.phoneNumber} registered (not OTP-verified). Press SPIN to try your luck once!`,
+        'success'
+      );
+
+      setSpinControlsEnabled(true);
+      wheelStatus.textContent = `Ready to spin for ${registeredParticipant.phoneNumber}. Press SPIN!`;
+    } finally {
+      isSubmittingRegistration = false;
+      registerSubmitBtn.disabled = false;
+      registerSubmitBtn.textContent = 'Register & Unlock Spin';
+    }
+  }
+
+  function resetRegistrationFormToEditable() {
+    if (isSpinning || hasCompletedSessionSpin) return;
+    registeredParticipant = null;
+    registrationForm.classList.remove('is-registered');
+    phoneInput.disabled = false;
+    countryCodeSelect.disabled = false;
+    termsCheckbox.disabled = false;
+    registerSubmitBtn.hidden = false;
+    changeNumberBtn.hidden = true;
+    setRegistrationStatus('', 'neutral');
+    setSpinControlsEnabled(false);
+    wheelStatus.textContent = 'Register your mobile number to unlock SPIN';
+    phoneInput.focus();
   }
 
   /**
@@ -636,7 +541,7 @@
   }
 
   /**
-   * Create crisp minimalist vector icon inside a segment group (centered around x=300, y=88).
+   * Create crisp minimalist vector icon inside a segment group (centered around x=300, y=86).
    */
   function createSegmentIcon(iconType, color) {
     const g = svgEl('g', {
@@ -699,7 +604,6 @@
   function renderWheel() {
     wheelSvg.replaceChildren();
 
-    // Outer metallic track ring
     wheelSvg.appendChild(
       svgEl('circle', {
         cx: CX,
@@ -729,7 +633,6 @@
         })
       );
 
-      // Rotate content upright along the wedge centerline
       const contentGroup = svgEl('g', {
         transform: `rotate(${centerDeg} ${CX} ${CY})`,
       });
@@ -763,7 +666,6 @@
 
     wheelSvg.appendChild(segmentsLayer);
 
-    // Inner subtle ring border around the center hub
     wheelSvg.appendChild(
       svgEl('circle', {
         cx: CX,
@@ -775,7 +677,6 @@
       })
     );
 
-    // Outer rim ring and perimeter pegs
     wheelSvg.appendChild(
       svgEl('circle', {
         cx: CX,
@@ -803,23 +704,17 @@
   }
 
   /**
-   * Determine which segment is directly under the 12 o'clock pointer at a given rotation angle.
+   * Select target segment index matching the server-confirmed prize.
    */
-  function getLandedSegment(rotationDeg) {
-    const localAngleUnderPointer = (((360 - (rotationDeg % 360)) % 360) + 360) % 360;
-    const index = Math.floor(localAngleUnderPointer / SLICE_DEG) % SEGMENTS.length;
-    return SEGMENTS[index];
-  }
-
-  /**
-   * Select target segment index matching the predetermined prize.
-   */
-  function pickTargetSegmentIndex(prize, spinNumber) {
+  function pickTargetSegmentIndex(prizeName, spinNumber) {
     const matchingIndices = [];
     for (let i = 0; i < SEGMENTS.length; i += 1) {
-      if (SEGMENTS[i].outcome === prize) {
+      if (SEGMENTS[i].outcome === prizeName) {
         matchingIndices.push(i);
       }
+    }
+    if (matchingIndices.length === 0) {
+      return 1; // Safe fallback to Better Luck Next Time slice
     }
     return matchingIndices[spinNumber % matchingIndices.length];
   }
@@ -837,32 +732,73 @@
   }
 
   /**
-   * Execute a single wheel spin using requestAnimationFrame with realistic deceleration.
+   * Request spin allocation from Supabase Edge Function, then animate to confirmed result.
    */
   async function handleSpinRequest() {
-    if (isSpinning || hasUserAlreadySpun() || resultDialog.open) {
-      if (hasUserAlreadySpun()) {
-        applyLockedState(loadUserSpinRecord());
-      }
+    if (isSpinning || hasCompletedSessionSpin || resultDialog.open) {
+      return;
+    }
+
+    if (!registeredParticipant) {
+      setRegistrationStatus('Please register your mobile number and accept Terms & Conditions before spinning.', 'error');
+      registrationForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      phoneInput.focus();
+      return;
+    }
+
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setRegistrationStatus('Please complete the security verification check before spinning.', 'error');
       return;
     }
 
     isSpinning = true;
-    wheelSpinBtn.disabled = true;
-    heroSpinCta.disabled = true;
-    wheelStatus.textContent = 'Locking your spin...';
+    setSpinControlsEnabled(false);
+    if (changeNumberBtn) changeNumberBtn.disabled = true;
+    wheelStatus.textContent = 'Securing your spin and allocating result...';
 
-    const allocation = await allocateSpinRecord();
-    if (allocation.locked) {
+    const res = await callSpinEdgeFunction({
+      action: 'spin',
+      phoneNumber: registeredParticipant.phoneNumber,
+      countryCode: registeredParticipant.countryCode,
+      termsAccepted: true,
+      idempotencyKey: registeredParticipant.idempotencyKey,
+      captchaToken: turnstileToken,
+    });
+
+    if (!res.ok) {
       isSpinning = false;
-      alignWheelToRecord(allocation.record);
-      applyLockedState(allocation.record);
+      if (changeNumberBtn) changeNumberBtn.disabled = false;
+
+      const code = res.data?.code || '';
+      const message = res.data?.message || 'Unable to process spin right now. Please try again.';
+
+      if (code === 'ALREADY_PARTICIPATED') {
+        hasCompletedSessionSpin = true;
+        setSpinControlsEnabled(false, 'USED');
+        setRegistrationStatus(message, 'error');
+        wheelStatus.textContent = message;
+        return;
+      }
+
+      if (code === 'CONTEST_CLOSED') {
+        setSpinControlsEnabled(false);
+        setRegistrationStatus(message, 'error');
+        wheelStatus.textContent = message;
+        return;
+      }
+
+      // Allow retry with same idempotencyKey on transient network/DB errors
+      setSpinControlsEnabled(true);
+      setRegistrationStatus(message, 'error');
+      wheelStatus.textContent = message;
       return;
     }
 
-    const spinRecord = allocation.record;
-    const nextSpinNumber = spinRecord.spinNumber;
-    const predeterminedPrize = spinRecord.prize;
+    const confirmed = {
+      phoneNumber: res.data.phoneNumber || registeredParticipant.phoneNumber,
+      spinNumber: Number(res.data.spinNumber),
+      prizeName: String(res.data.prizeName || 'Better Luck Next Time'),
+    };
 
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const wheelStage = document.querySelector('.wheel-stage');
@@ -870,11 +806,9 @@
       wheelStage.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'center' });
     }
 
-    const targetIndex = pickTargetSegmentIndex(predeterminedPrize, nextSpinNumber);
-
-    // Stay comfortably inside the chosen wedge (never close to a divider line)
+    const targetIndex = pickTargetSegmentIndex(confirmed.prizeName, confirmed.spinNumber);
     const sliceCenterDeg = (targetIndex + 0.5) * SLICE_DEG;
-    const safeOffsetDeg = ((nextSpinNumber * 7) % 15) - 7; // deterministic -7..+7 deg inside 51.4deg slice
+    const safeOffsetDeg = ((confirmed.spinNumber * 7) % 15) - 7;
     const targetLocalDeg = sliceCenterDeg + safeOffsetDeg;
 
     const targetMod = (((360 - (targetLocalDeg % 360)) % 360) + 360) % 360;
@@ -897,7 +831,6 @@
     function step(now) {
       const elapsed = now - startTime;
       const progress = Math.min(elapsed / durationMs, 1);
-      // Quintic ease-out for crisp initial velocity and long suspenseful deceleration
       const eased = 1 - Math.pow(1 - progress, 5);
       const angle = startRotation + (finalRotation - startRotation) * eased;
 
@@ -919,234 +852,38 @@
       currentRotation = finalRotation;
       wheelRotor.style.transform = `rotate(${currentRotation.toFixed(4)}deg)`;
 
-      const landedSegment = getLandedSegment(currentRotation);
-      const displayOutcome = landedSegment.outcome === predeterminedPrize
-        ? predeterminedPrize
-        : predeterminedPrize;
-
       isSpinning = false;
-      applyLockedState(spinRecord);
-
-      if (syncChannel) {
-        syncChannel.postMessage({ type: 'spin-completed', record: spinRecord });
-      }
-
-      openResultDialog(displayOutcome, nextSpinNumber, {
-        timestamp: spinRecord.timestamp,
-        celebrate: true,
-      });
+      lockAfterCompletedSpin(confirmed);
+      openResultDialog(confirmed, { celebrate: true });
     }
 
     window.requestAnimationFrame(step);
   }
 
-  function loadImageAsset(src) {
-    return new Promise((resolve) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
-      img.src = src;
-    });
-  }
+  /**
+   * Build the required WhatsApp claim message and open official Spencer Mobiles WhatsApp link.
+   */
+  function buildWhatsAppClaimUrl(result) {
+    const message = [
+      'Hello Spencer Mobiles! I participated in your spinning wheel contest.',
+      '',
+      `Registered Mobile Number: ${result.phoneNumber}`,
+      '',
+      `Spin Number: ${result.spinNumber}`,
+      '',
+      `Prize Won: ${result.prizeName}`,
+      '',
+      'I am attaching my original winning screenshot for prize verification. Please verify my participation and guide me through the prize collection process.',
+    ].join('\n');
 
-  function drawRoundedRect(ctx, x, y, w, h, r) {
-    ctx.beginPath();
-    ctx.moveTo(x + r, y);
-    ctx.arcTo(x + w, y, x + w, y + h, r);
-    ctx.arcTo(x + w, y + h, x, y + h, r);
-    ctx.arcTo(x, y + h, x, y, r);
-    ctx.arcTo(x, y, x + w, y, r);
-    ctx.closePath();
+    return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
   }
 
   /**
-   * Render a crisp PNG gift card screenshot for WhatsApp sharing or download.
+   * Populate and display the native <dialog> modal with the confirmed Supabase result.
    */
-  async function generateWinCardBlob(prize, spinNumber, timestamp) {
-    const canvas = document.createElement('canvas');
-    const width = 800;
-    const height = 1000;
-    canvas.width = width;
-    canvas.height = height;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return null;
-
-    // Outer gallery background
-    ctx.fillStyle = '#FAF9F7';
-    ctx.fillRect(0, 0, width, height);
-
-    // Card frame
-    ctx.fillStyle = '#FFFFFF';
-    drawRoundedRect(ctx, 44, 44, width - 88, height - 88, 32);
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#E5E4DF';
-    ctx.stroke();
-
-    // Dark top banner
-    ctx.save();
-    drawRoundedRect(ctx, 44, 44, width - 88, 176, 32);
-    ctx.clip();
-    ctx.fillStyle = '#161618';
-    ctx.fillRect(44, 44, width - 88, 176);
-    ctx.fillStyle = '#D61A21';
-    ctx.fillRect(44, 212, width - 88, 8);
-    ctx.restore();
-
-    const [logoImg, prizeImg] = await Promise.all([
-      loadImageAsset('./assets/logo-white.png'),
-      loadImageAsset('./assets/prizes/phone-case.png'),
-    ]);
-
-    if (logoImg) {
-      const targetW = 240;
-      const targetH = (logoImg.height / logoImg.width) * targetW;
-      ctx.drawImage(logoImg, (width - targetW) / 2, 84, targetW, targetH);
-    } else {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 32px Jost, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('SPENCER MOBILES', width / 2, 128);
-    }
-
-    ctx.fillStyle = '#E5A91A';
-    ctx.font = '700 18px Jost, system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('SPIN & WIN  •  OFFICIAL GIFT CARD', width / 2, 178);
-
-    // Prize spotlight circle
-    ctx.fillStyle = '#F6F7F9';
-    ctx.beginPath();
-    ctx.arc(width / 2, 395, 132, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(214, 26, 33, 0.3)';
-    ctx.stroke();
-
-    if (prizeImg) {
-      ctx.drawImage(prizeImg, width / 2 - 102, 293, 204, 204);
-    }
-
-    // Pill badge
-    ctx.fillStyle = 'rgba(214, 26, 33, 0.1)';
-    drawRoundedRect(ctx, width / 2 - 165, 558, 330, 44, 22);
-    ctx.fill();
-    ctx.fillStyle = '#D61A21';
-    ctx.font = '700 18px Jost, system-ui, sans-serif';
-    ctx.fillText(`PRIZE UNLOCKED • SPIN #${spinNumber}`, width / 2, 586);
-
-    // Heading & prize
-    ctx.fillStyle = '#161618';
-    ctx.font = '700 42px Jost, system-ui, sans-serif';
-    ctx.fillText("Congratulations! You've Won!", width / 2, 654);
-
-    ctx.fillStyle = '#D61A21';
-    ctx.font = '700 36px Jost, system-ui, sans-serif';
-    ctx.fillText(prize, width / 2, 708);
-
-    // Timestamp
-    const formattedDate = timestamp
-      ? new Date(timestamp).toLocaleString(undefined, {
-          year: 'numeric',
-          month: 'short',
-          day: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-        })
-      : new Date().toLocaleDateString();
-
-    ctx.fillStyle = '#52525B';
-    ctx.font = '500 22px Jost, system-ui, sans-serif';
-    ctx.fillText(`Won on ${formattedDate}`, width / 2, 760);
-
-    // WhatsApp footer box
-    ctx.fillStyle = '#ECFDF5';
-    drawRoundedRect(ctx, 96, 804, width - 192, 92, 18);
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#86EFAC';
-    ctx.stroke();
-
-    ctx.fillStyle = '#166534';
-    ctx.font = '700 22px Jost, system-ui, sans-serif';
-    ctx.fillText('Claim via WhatsApp: +91 81298 04357', width / 2, 845);
-    ctx.fillStyle = '#15803D';
-    ctx.font = '500 18px Jost, system-ui, sans-serif';
-    ctx.fillText('spencermobile.com/IN/', width / 2, 876);
-
-    return await new Promise((resolve) => {
-      canvas.toBlob((blob) => resolve(blob), 'image/png');
-    });
-  }
-
-  async function handleShareScreenshot() {
-    if (!activeWinRecord || !dialogShareScreenshotBtn) return;
-    const { prize, spinNumber, timestamp } = activeWinRecord;
-    const labelSpan = dialogShareScreenshotBtn.querySelector('span');
-    const originalLabel = labelSpan ? labelSpan.textContent : 'Save / Share Gift Screenshot';
-
-    dialogShareScreenshotBtn.disabled = true;
-    if (labelSpan) labelSpan.textContent = 'Preparing Screenshot...';
-
-    try {
-      const blob = await generateWinCardBlob(prize, spinNumber, timestamp);
-      if (!blob) {
-        if (dialogScreenshotStatus) {
-          dialogScreenshotStatus.textContent =
-            'Could not generate image automatically. Please take a screenshot and send it to +91 81298 04357.';
-        }
-        return;
-      }
-
-      const fileName = `spencer-win-card-spin-${spinNumber}.png`;
-      const file = new File([blob], fileName, { type: 'image/png' });
-      const shareText =
-        `Hi Spencer Mobiles! I won a ${prize} on Spin #${spinNumber} of the Spin & Win contest.`;
-
-      if (navigator.canShare && navigator.canShare({ files: [file] }) && navigator.share) {
-        try {
-          await navigator.share({
-            title: 'Spencer Mobiles Spin & Win Gift',
-            text: shareText,
-            files: [file],
-          });
-          if (dialogScreenshotStatus) {
-            dialogScreenshotStatus.textContent =
-              'Gift card shared! You can also message +91 81298 04357 directly on WhatsApp.';
-          }
-          return;
-        } catch (err) {
-          if (err && err.name === 'AbortError') {
-            return;
-          }
-          // Fall through to download
-        }
-      }
-
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(url);
-
-      if (dialogScreenshotStatus) {
-        dialogScreenshotStatus.textContent =
-          `Saved ${fileName}! Click "Send Screenshot on WhatsApp" above to attach and send it to +91 81298 04357.`;
-      }
-    } finally {
-      dialogShareScreenshotBtn.disabled = false;
-      if (labelSpan) labelSpan.textContent = originalLabel;
-    }
-  }
-
-  /**
-   * Populate and display the native <dialog> modal with exact campaign messaging.
-   */
-  function openResultDialog(prize, spinNumber, options = {}) {
-    const isWin = prize === 'Phone Case';
+  function openResultDialog(result, options = {}) {
+    const isWin = result.prizeName !== 'Better Luck Next Time';
     const celebrate = options.celebrate !== false;
 
     dialogVisual.replaceChildren();
@@ -1154,32 +891,19 @@
     dialogBadge.className = isWin ? 'dialog-badge dialog-badge--win' : 'dialog-badge';
 
     if (isWin) {
-      activeWinRecord = {
-        prize,
-        spinNumber,
-        timestamp: options.timestamp || new Date().toISOString(),
-      };
-
       const img = document.createElement('img');
-      img.src = './assets/prizes/phone-case.png';
-      img.alt = 'Spencer Mobiles Phone Case prize';
+      img.src = PRIZE_IMAGES[result.prizeName] || './assets/prizes/phone-case.png';
+      img.alt = `Spencer Mobiles ${result.prizeName} prize`;
       img.width = 600;
       img.height = 600;
       dialogVisual.appendChild(img);
 
-      dialogBadge.textContent = `PRIZE UNLOCKED • SPIN #${spinNumber}`;
+      dialogBadge.textContent = `PRIZE UNLOCKED • SPIN #${result.spinNumber}`;
       dialogHeading.textContent = "Congratulations! You've Won!";
       dialogMessage.textContent =
-        'Your lucky spin has rewarded you with a Phone Case from Spencer Mobiles.';
+        `Registered Mobile: ${result.phoneNumber}. Your lucky spin (#${result.spinNumber}) has rewarded you with a ${result.prizeName} from Spencer Mobiles.`;
 
-      const waText =
-        `Hi Spencer Mobiles! I won a ${prize} on Spin #${spinNumber} of the Spin & Win contest. Here is my winning screenshot.`;
-      dialogWhatsappLink.href =
-        `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(waText)}`;
-      if (dialogScreenshotStatus) {
-        dialogScreenshotStatus.textContent =
-          'Save or share your gift card screenshot & send it to +91 81298 04357 on WhatsApp.';
-      }
+      dialogWhatsappLink.href = buildWhatsAppClaimUrl(result);
       dialogWhatsappBox.hidden = false;
 
       if (celebrate) {
@@ -1205,7 +929,7 @@
       svg.appendChild(svgEl('circle', { cx: 29.5, cy: 19.5, r: 1.5, fill: '#005C8C', stroke: 'none' }));
       dialogVisual.appendChild(svg);
 
-      dialogBadge.textContent = 'THANK YOU FOR SPINNING';
+      dialogBadge.textContent = `SPIN #${result.spinNumber} COMPLETED`;
       dialogHeading.textContent = 'Better Luck Next Time!';
       dialogMessage.textContent =
         'Thank you for participating! Keep enjoying exciting offers from Spencer Mobiles.';
@@ -1216,7 +940,7 @@
   }
 
   /**
-   * Lightweight canvas confetti celebration for Phone Case winners.
+   * Lightweight canvas confetti celebration for prize winners.
    */
   function launchConfetti() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -1337,7 +1061,6 @@
     dialog.close();
   }
 
-  // Fallback light-dismiss for browsers without <dialog closedby="any">
   if (!('closedBy' in HTMLDialogElement.prototype)) {
     const isOutsideDialog = (event, dialog) => {
       const rect = dialog.getBoundingClientRect();
@@ -1349,19 +1072,21 @@
       );
     };
 
-    let pressedOutside = false;
-    resultDialog.addEventListener('pointerdown', (event) => {
-      pressedOutside = isOutsideDialog(event, resultDialog);
-    });
-    resultDialog.addEventListener('pointerup', (event) => {
-      if (pressedOutside && isOutsideDialog(event, resultDialog)) {
-        closeTopLayer(resultDialog);
-      }
-      pressedOutside = false;
-    });
+    for (const dialog of [resultDialog, termsDialog]) {
+      if (!dialog) continue;
+      let pressedOutside = false;
+      dialog.addEventListener('pointerdown', (event) => {
+        pressedOutside = isOutsideDialog(event, dialog);
+      });
+      dialog.addEventListener('pointerup', (event) => {
+        if (pressedOutside && isOutsideDialog(event, dialog)) {
+          closeTopLayer(dialog);
+        }
+        pressedOutside = false;
+      });
+    }
   }
 
-  // Smooth exit on Esc / cancel and form submit where discrete top-layer transitions lack support
   resultDialog.addEventListener('cancel', (event) => {
     if (!supportsTopLayerExit()) {
       event.preventDefault();
@@ -1388,51 +1113,76 @@
     }
   });
 
-  // Event listeners
-  wheelSpinBtn.addEventListener('click', handleSpinRequest);
-  heroSpinCta.addEventListener('click', handleSpinRequest);
-  if (dialogShareScreenshotBtn) {
-    dialogShareScreenshotBtn.addEventListener('click', handleShareScreenshot);
+  if (termsDialog) {
+    termsDialog.addEventListener('close', () => {
+      if (termsDialog.returnValue === 'accept' && termsCheckbox && !termsCheckbox.disabled) {
+        termsCheckbox.checked = true;
+        clearTermsError();
+      }
+      termsDialog.returnValue = '';
+    });
   }
+
+  // Accessible blur/input form validation
+  phoneInput.addEventListener('input', () => {
+    phoneEdited = true;
+    clearPhoneError();
+  });
+
+  phoneInput.addEventListener('blur', () => {
+    if (!phoneEdited || !phoneInput.value.trim()) return;
+    const check = normalizePhoneNumber(phoneInput.value, countryCodeSelect.value);
+    if (!check.valid) {
+      showPhoneError(check.error);
+    }
+  });
+
+  countryCodeSelect.addEventListener('change', () => {
+    if (phoneEdited && phoneInput.value.trim()) {
+      const check = normalizePhoneNumber(phoneInput.value, countryCodeSelect.value);
+      if (!check.valid) showPhoneError(check.error);
+      else clearPhoneError();
+    }
+  });
+
+  termsCheckbox.addEventListener('change', () => {
+    if (termsCheckbox.checked) {
+      clearTermsError();
+    }
+  });
+
+  if (openTermsBtn && termsDialog) {
+    openTermsBtn.addEventListener('click', () => {
+      termsDialog.returnValue = '';
+      termsDialog.showModal();
+    });
+  }
+
+  registrationForm.addEventListener('submit', handleRegistrationSubmit);
+  changeNumberBtn.addEventListener('click', resetRegistrationFormToEditable);
+
+  wheelSpinBtn.addEventListener('click', handleSpinRequest);
+  heroSpinCta.addEventListener('click', () => {
+    if (!registeredParticipant && !hasCompletedSessionSpin) {
+      setRegistrationStatus('Register your mobile number and accept Terms & Conditions to spin.', 'neutral');
+      registrationForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      phoneInput.focus();
+      return;
+    }
+    handleSpinRequest();
+  });
+
   if (viewWinCardBtn) {
     viewWinCardBtn.addEventListener('click', () => {
-      if (activeWinRecord) {
-        openResultDialog(activeWinRecord.prize, activeWinRecord.spinNumber, {
-          timestamp: activeWinRecord.timestamp,
-          celebrate: false,
-        });
+      if (confirmedWinResult) {
+        openResultDialog(confirmedWinResult, { celebrate: false });
       }
     });
   }
 
-  if (syncChannel) {
-    syncChannel.addEventListener('message', async (event) => {
-      if (event.data && event.data.type === 'database-reset') {
-        await clearLocalCampaignData(event.data.campaignId || '');
-        applyUnlockedState();
-      }
-    });
-  }
-
-  // Initialize wheel graphics & enforce one-spin-per-user lock on load
+  // Initialize wheel & spin gate
   renderWheel();
-
-  async function initLockAndStorage() {
-    if (hasUserAlreadySpun()) {
-      const existingRecord = loadUserSpinRecord();
-      alignWheelToRecord(existingRecord);
-      applyLockedState(existingRecord);
-    } else {
-      const idbState = await idbGetLock();
-      if (idbState && idbState.locked) {
-        markUserAsSpun(idbState.record || null);
-        alignWheelToRecord(idbState.record || null);
-        applyLockedState(idbState.record || null);
-      }
-    }
-
-    await syncWithServer();
-  }
-
-  initLockAndStorage();
+  setSpinControlsEnabled(false);
+  initTurnstileIfConfigured();
+  checkContestStatusOnLoad();
 })();

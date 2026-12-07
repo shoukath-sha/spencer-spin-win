@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex, nofollow">
-  <title>Spin &amp; Gift Analytics | Spencer Mobiles</title>
+  <title>Admin Dashboard | Spencer Mobiles Spin &amp; Win</title>
   <link rel="icon"
     href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='15' fill='%23161618'/><path d='M16 4A12 12 0 0 0 16 28V16Z' fill='%23D61A21'/><path d='M16 4A12 12 0 0 1 16 28V16Z' fill='%23005C8C'/></svg>">
 
@@ -20,128 +20,276 @@
   <header class="report-header">
     <div class="container header-row">
       <div class="header-brand">
-        <img src="./assets/logo.png" alt="Spencer Mobiles" class="header-logo" width="160" height="24">
-        <span class="report-badge">Internal Spin &amp; Gift Report</span>
+        <a href="./index.html" class="brand-home-link" aria-label="Spencer Mobiles Contest Home">
+          <img src="./assets/logo.png" alt="Spencer Mobiles" class="header-logo" width="160" height="24">
+        </a>
+        <span class="report-badge">Admin Dashboard</span>
       </div>
 
-      <div class="header-actions">
+      <div id="admin-header-actions" class="header-actions" hidden>
+        <span id="admin-user-pill" class="user-pill"></span>
         <button type="button" id="refresh-report-btn" class="btn-outline">Refresh</button>
         <button type="button" id="export-csv-btn" class="btn-solid">Export CSV</button>
-        <button type="button" id="reset-data-btn" class="btn-danger">Reset Database</button>
+        <button type="button" id="signout-btn" class="btn-outline">Sign Out</button>
       </div>
     </div>
   </header>
 
   <main class="container report-main">
-    <section class="intro-block" aria-labelledby="report-title">
-      <div>
-        <p class="eyebrow">CAMPAIGN OVERVIEW</p>
-        <h1 id="report-title" class="page-title">Spin &amp; Gift Distribution Details</h1>
+    <!-- Authenticated Admin Login Gate -->
+    <section id="admin-auth-section" class="auth-section" aria-labelledby="auth-heading">
+      <div class="auth-card">
+        <p class="eyebrow">AUTHORIZED ACCESS ONLY</p>
+        <h1 id="auth-heading" class="page-title">Administrator Sign In</h1>
         <p class="page-subtitle">
-          Live breakdown of total wheel spins, awarded gifts, and spin-by-spin timestamps.
+          Sign in with your Supabase administrator credentials to manage participants, prize claims, and contest inventory.
         </p>
-      </div>
-      <div class="status-pills">
-        <p id="storage-mode-pill" class="storage-pill">Checking storage...</p>
-        <p id="device-lock-pill" class="lock-pill"></p>
+
+        <form id="admin-login-form" class="auth-form" method="post" novalidate>
+          <div class="form-group">
+            <label for="admin-email" class="form-label">Admin Email <span aria-hidden="true">*</span></label>
+            <input
+              type="email"
+              id="admin-email"
+              name="email"
+              class="form-input"
+              autocomplete="username"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+            >
+          </div>
+
+          <div class="form-group">
+            <div class="label-row">
+              <label for="admin-password" class="form-label">Password <span aria-hidden="true">*</span></label>
+              <button
+                type="button"
+                id="toggle-password-btn"
+                class="toggle-pw-btn"
+                aria-pressed="false"
+                aria-label="Show password"
+              >
+                Show
+              </button>
+            </div>
+            <input
+              type="password"
+              id="admin-password"
+              name="password"
+              class="form-input"
+              autocomplete="current-password"
+              required
+            >
+          </div>
+
+          <p id="auth-error-msg" class="auth-error" role="alert" hidden></p>
+
+          <button type="submit" id="admin-login-btn" class="btn-solid auth-submit">Sign In to Dashboard</button>
+        </form>
       </div>
     </section>
 
-    <p id="admin-status-msg" class="admin-status" aria-live="polite" hidden></p>
-
-    <section aria-label="Summary metrics">
-      <ul class="kpi-grid">
-        <li class="kpi-card">
-          <span class="kpi-label">Total Spins</span>
-          <strong id="kpi-total-spins" class="kpi-value">0</strong>
-          <span class="kpi-note">Completed wheel spins</span>
-        </li>
-        <li class="kpi-card kpi-card--accent">
-          <span class="kpi-label">Total Gifts Won</span>
-          <strong id="kpi-gifts-won" class="kpi-value">0</strong>
-          <span class="kpi-note">Phone Case awards (every 10th spin)</span>
-        </li>
-        <li class="kpi-card">
-          <span class="kpi-label">Better Luck Outcomes</span>
-          <strong id="kpi-better-luck" class="kpi-value">0</strong>
-          <span class="kpi-note">Non-winning spins</span>
-        </li>
-        <li class="kpi-card">
-          <span class="kpi-label">Next Guaranteed Gift</span>
-          <strong id="kpi-next-gift" class="kpi-value">Spin #10</strong>
-          <span id="kpi-next-note" class="kpi-note">10 spins remaining</span>
-        </li>
-      </ul>
-    </section>
-
-    <section class="panel" aria-labelledby="breakdown-heading">
-      <div class="panel-header">
+    <!-- Protected Dashboard -->
+    <div id="admin-dashboard" class="dashboard-stack" hidden>
+      <section class="intro-block" aria-labelledby="report-title">
         <div>
-          <h2 id="breakdown-heading" class="panel-title">Gift Breakdown</h2>
-          <p class="panel-sub">All wheel gift categories and total award counts.</p>
-        </div>
-      </div>
-
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th scope="col">Wheel Prize / Outcome</th>
-              <th scope="col">Category</th>
-              <th scope="col">Count</th>
-              <th scope="col">Share</th>
-            </tr>
-          </thead>
-          <tbody id="gift-breakdown-body"></tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="panel" aria-labelledby="history-heading">
-      <div class="panel-header panel-header--controls">
-        <div>
-          <h2 id="history-heading" class="panel-title">Spin-by-Spin Log</h2>
-          <p class="panel-sub">Chronological record of every completed spin and its awarded gift.</p>
+          <p class="eyebrow">SUPABASE CLOUD CONTEST OVERVIEW</p>
+          <h1 id="report-title" class="page-title">Spin &amp; Prize Management</h1>
+          <p class="page-subtitle">
+            Live PostgreSQL records. Winners send screenshots manually to WhatsApp (+91 81298 04357) for verification.
+          </p>
         </div>
 
-        <div class="filter-group" role="group" aria-label="Filter spin log">
-          <button type="button" class="filter-btn is-active" data-filter="all">All Spins</button>
-          <button type="button" class="filter-btn" data-filter="wins">Gifts Won</button>
-          <button type="button" class="filter-btn" data-filter="losses">Better Luck</button>
+        <div class="contest-control-box">
+          <label for="contest-status-select" class="control-label">Contest Status</label>
+          <div class="control-inline">
+            <select id="contest-status-select" class="form-input form-input--compact">
+              <option value="active">Active</option>
+              <option value="paused">Paused</option>
+              <option value="closed">Closed</option>
+            </select>
+            <button type="button" id="save-contest-status-btn" class="btn-outline">Update</button>
+          </div>
         </div>
-      </div>
+      </section>
 
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th scope="col">Spin #</th>
-              <th scope="col">Gift / Outcome</th>
-              <th scope="col">Status</th>
-              <th scope="col">Date &amp; Time</th>
-            </tr>
-          </thead>
-          <tbody id="spin-history-body"></tbody>
-        </table>
-      </div>
-    </section>
+      <p id="admin-status-msg" class="admin-status" role="status" aria-live="polite" hidden></p>
+
+      <!-- Core Summary KPIs -->
+      <section aria-label="Campaign summary statistics">
+        <ul class="kpi-grid">
+          <li class="kpi-card">
+            <span class="kpi-label">Total Participants</span>
+            <strong id="kpi-total-participants" class="kpi-value">0</strong>
+            <span class="kpi-note">Unique mobile numbers</span>
+          </li>
+          <li class="kpi-card">
+            <span class="kpi-label">Total Completed Spins</span>
+            <strong id="kpi-total-spins" class="kpi-value">0</strong>
+            <span class="kpi-note">Global spin counter</span>
+          </li>
+          <li class="kpi-card kpi-card--accent">
+            <span class="kpi-label">Total Winning Spins</span>
+            <strong id="kpi-winning-spins" class="kpi-value">0</strong>
+            <span class="kpi-note">All prize awards</span>
+          </li>
+          <li class="kpi-card">
+            <span class="kpi-label">Total Losing Spins</span>
+            <strong id="kpi-losing-spins" class="kpi-value">0</strong>
+            <span class="kpi-note">Better Luck Next Time</span>
+          </li>
+        </ul>
+      </section>
+
+      <!-- Prize-Specific Counts -->
+      <section aria-label="Prize breakdown counts">
+        <ul class="kpi-grid kpi-grid--prizes">
+          <li class="kpi-card">
+            <span class="kpi-label">AirPods Won</span>
+            <strong id="kpi-airpods" class="kpi-value">0</strong>
+          </li>
+          <li class="kpi-card">
+            <span class="kpi-label">Wired Headsets Won</span>
+            <strong id="kpi-headsets" class="kpi-value">0</strong>
+          </li>
+          <li class="kpi-card kpi-card--accent">
+            <span class="kpi-label">Phone Cases Won</span>
+            <strong id="kpi-phone-cases" class="kpi-value">0</strong>
+          </li>
+          <li class="kpi-card">
+            <span class="kpi-label">Screen Guards Won</span>
+            <strong id="kpi-screen-guards" class="kpi-value">0</strong>
+          </li>
+          <li class="kpi-card">
+            <span class="kpi-label">Vouchers Won</span>
+            <strong id="kpi-vouchers" class="kpi-value">0</strong>
+          </li>
+        </ul>
+      </section>
+
+      <!-- Prize Distribution & Remaining Inventory -->
+      <section class="panel" aria-labelledby="inventory-heading">
+        <div class="panel-header">
+          <div>
+            <h2 id="inventory-heading" class="panel-title">Prize Distribution &amp; Remaining Inventory</h2>
+            <p class="panel-sub">Real-time prize counts and remaining stock tracked in PostgreSQL.</p>
+          </div>
+        </div>
+
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="inventory-heading">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Prize Name</th>
+                <th scope="col">Category</th>
+                <th scope="col">Won Count</th>
+                <th scope="col">Share</th>
+                <th scope="col">Remaining Inventory</th>
+              </tr>
+            </thead>
+            <tbody id="inventory-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Participant Records & Claim Management -->
+      <section class="panel" aria-labelledby="records-heading">
+        <div class="panel-header panel-header--controls">
+          <div>
+            <h2 id="records-heading" class="panel-title">Participant &amp; Spin Records</h2>
+            <p class="panel-sub">Verify WhatsApp screenshot claims and update verification and delivery statuses.</p>
+          </div>
+        </div>
+
+        <search class="filters-bar" aria-label="Search and filter participant records">
+          <form id="records-filter-form" class="filters-grid">
+            <div class="filter-field">
+              <label for="filter-phone" class="filter-label">Search Mobile Number</label>
+              <input
+                type="search"
+                id="filter-phone"
+                name="phone"
+                class="form-input form-input--compact"
+                placeholder="+91 98765..."
+                autocorrect="off"
+                autocapitalize="none"
+                spellcheck="false"
+              >
+            </div>
+
+            <div class="filter-field">
+              <label for="filter-prize" class="filter-label">Prize</label>
+              <select id="filter-prize" name="prize" class="form-input form-input--compact">
+                <option value="all">All Prizes</option>
+                <option value="Phone Case">Phone Case</option>
+                <option value="AirPods">AirPods</option>
+                <option value="Wired Headset">Wired Headset</option>
+                <option value="Screen Guard">Screen Guard</option>
+                <option value="Purchase Voucher">Purchase Voucher</option>
+                <option value="Better Luck Next Time">Better Luck Next Time</option>
+              </select>
+            </div>
+
+            <div class="filter-field">
+              <label for="filter-date" class="filter-label">Participation Date</label>
+              <input type="date" id="filter-date" name="date" class="form-input form-input--compact">
+            </div>
+
+            <div class="filter-field">
+              <label for="filter-claim-status" class="filter-label">Claim Status</label>
+              <select id="filter-claim-status" name="claim_status" class="form-input form-input--compact">
+                <option value="all">All Statuses</option>
+                <option value="Pending">Pending</option>
+                <option value="Screenshot Received">Screenshot Received</option>
+                <option value="Verified">Verified</option>
+                <option value="Rejected">Rejected</option>
+                <option value="Delivered">Delivered</option>
+                <option value="Not Applicable">Not Applicable</option>
+              </select>
+            </div>
+
+            <div class="filter-actions">
+              <button type="button" id="clear-filters-btn" class="btn-outline">Clear Filters</button>
+            </div>
+          </form>
+        </search>
+
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="records-heading">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Spin #</th>
+                <th scope="col">Mobile Number</th>
+                <th scope="col">Participant ID</th>
+                <th scope="col">Prize Won</th>
+                <th scope="col">Date &amp; Time</th>
+                <th scope="col">Claim Status</th>
+                <th scope="col">Verification</th>
+                <th scope="col">Delivery</th>
+                <th scope="col">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="participant-records-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
   </main>
 
-  <dialog id="reset-confirm-dialog" class="confirm-dialog" aria-labelledby="reset-dialog-title">
+  <dialog id="participant-detail-dialog" class="confirm-dialog" closedby="any" aria-labelledby="detail-dialog-title">
     <form method="dialog" class="confirm-card">
-      <h1 id="reset-dialog-title" class="confirm-title">Reset all spin data?</h1>
-      <p class="confirm-desc">
-        This will permanently clear total spin counts, gift history, and active browser spin locks so visitors can spin
-        again.
-      </p>
-      <div class="confirm-actions">
-        <button type="submit" value="cancel" class="btn-outline" autofocus>Cancel</button>
-        <button type="submit" value="confirm" class="btn-danger">Reset All Data</button>
+      <div class="detail-head">
+        <h1 id="detail-dialog-title" class="confirm-title">Participant Record</h1>
+        <button type="submit" value="close" class="btn-outline" aria-label="Close participant details">Close</button>
       </div>
+      <dl id="participant-detail-list" class="detail-list"></dl>
     </form>
   </dialog>
 
-  <script src="./admin.js"></script>
+  <script src="./config.js"></script>
+  <script type="module" src="./admin.js"></script>
 </body>
 
 </html>

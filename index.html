@@ -67,8 +67,81 @@
           </h1>
 
           <p class="hero-description">
-            Your next exciting surprise is just one spin away! Take your chance, spin the wheel, and discover exciting rewards from Spencer Mobiles.
+            Your next exciting surprise is just one spin away! Register your mobile number below, spin the wheel once, and discover exciting rewards from Spencer Mobiles.
           </p>
+
+          <form id="registration-form" class="registration-card" aria-labelledby="reg-heading" novalidate>
+            <div class="reg-header">
+              <h2 id="reg-heading" class="reg-title">Step 1: Register Mobile Number</h2>
+              <span class="reg-badge">No OTP Required</span>
+            </div>
+
+            <div class="reg-phone-row">
+              <div class="reg-field reg-field--code">
+                <label for="country-code" class="reg-label">Code <span aria-hidden="true">*</span></label>
+                <select id="country-code" name="country_code" class="reg-input reg-select" autocomplete="tel-country-code">
+                  <option value="+91" selected>+91 (IN)</option>
+                  <option value="+971">+971 (AE)</option>
+                  <option value="+966">+966 (SA)</option>
+                  <option value="+974">+974 (QA)</option>
+                  <option value="+965">+965 (KW)</option>
+                  <option value="+968">+968 (OM)</option>
+                  <option value="+973">+973 (BH)</option>
+                  <option value="+65">+65 (SG)</option>
+                  <option value="+60">+60 (MY)</option>
+                  <option value="+44">+44 (UK)</option>
+                  <option value="+1">+1 (US)</option>
+                </select>
+              </div>
+
+              <div class="reg-field reg-field--number">
+                <label for="phone-input" class="reg-label">Mobile Number <span aria-hidden="true">*</span></label>
+                <input
+                  type="tel"
+                  id="phone-input"
+                  name="phone_number"
+                  class="reg-input"
+                  placeholder="98765 43210"
+                  inputmode="tel"
+                  autocomplete="tel-national"
+                  autocorrect="off"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  enterkeyhint="done"
+                  aria-describedby="phone-help phone-error"
+                  required
+                >
+              </div>
+            </div>
+
+            <p id="phone-help" class="reg-help">
+              1 spin per mobile number across the entire contest. Numbers are not OTP-verified—please double-check before submitting.
+            </p>
+            <p id="phone-error" class="reg-error" role="alert" hidden></p>
+
+            <div class="reg-terms-row">
+              <input type="checkbox" id="terms-checkbox" name="terms_accepted" class="reg-checkbox" required aria-describedby="terms-error">
+              <label for="terms-checkbox" class="reg-terms-label">
+                I accept the
+                <button type="button" id="open-terms-btn" class="terms-link-btn">Contest Terms &amp; Conditions</button>
+                <span aria-hidden="true">*</span>
+              </label>
+            </div>
+            <p id="terms-error" class="reg-error" role="alert" hidden></p>
+
+            <div id="turnstile-container" class="turnstile-container" hidden></div>
+
+            <div class="reg-submit-row">
+              <button type="submit" id="register-submit-btn" class="btn-register">
+                Register &amp; Unlock Spin
+              </button>
+              <button type="button" id="change-number-btn" class="btn-change-number" hidden>
+                Change Number
+              </button>
+            </div>
+
+            <p id="registration-status" class="registration-status" role="status" aria-live="polite" hidden></p>
+          </form>
 
           <div class="hero-actions">
             <button type="button" id="hero-spin-cta" class="btn-primary">
@@ -136,11 +209,11 @@
             </div>
 
             <p id="wheel-status" class="wheel-status" aria-live="polite">
-              Press SPIN to try your luck
+              Register your mobile number to unlock SPIN
             </p>
 
             <button type="button" id="view-win-card-btn" class="btn-win-reopen" hidden>
-              View Gift Card &amp; Share on WhatsApp
+              View Winning Card &amp; Claim on WhatsApp
             </button>
           </div>
         </div>
@@ -344,21 +417,12 @@
             <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
               <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91C21.95 6.45 17.5 2 12.04 2zm5.77 14.08c-.24.68-1.41 1.3-1.95 1.38-.5.07-1.13.1-1.82-.11-.42-.13-.96-.31-1.65-.61-2.9-1.25-4.79-4.18-4.94-4.38-.14-.19-1.18-1.57-1.18-3 0-1.43.75-2.13 1.02-2.42.27-.29.59-.36.79-.36.2 0 .4 0 .57.01.18.01.43-.07.67.51.24.59.82 2.02.9 2.17.07.14.12.31.02.5-.1.19-.14.31-.29.48-.14.17-.3.38-.43.51-.14.14-.29.3-.12.59.17.29.76 1.25 1.63 2.02 1.12 1 2.06 1.31 2.35 1.46.29.14.46.12.63-.07.17-.19.72-.84.91-1.13.19-.29.38-.24.64-.14.26.1 1.68.79 1.97.94.29.14.48.22.55.34.07.12.07.7-.17 1.38z" />
             </svg>
-            <span>Send Screenshot on WhatsApp</span>
+            <span>CLAIM YOUR PRIZE ON WHATSAPP</span>
           </a>
-
-          <button type="button" id="dialog-share-screenshot-btn" class="btn-screenshot">
-            <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            <span>Save / Share Gift Screenshot</span>
-          </button>
         </div>
 
-        <p id="dialog-screenshot-status" class="dialog-whatsapp-note" aria-live="polite">
-          Save or share your gift card screenshot &amp; send it to +91 81298 04357 on WhatsApp.
+        <p id="dialog-whatsapp-note" class="dialog-whatsapp-note">
+          Take a screenshot of this winning card now and attach your original screenshot manually in WhatsApp (+91 81298 04357).
         </p>
       </div>
 
@@ -370,6 +434,40 @@
     </form>
   </dialog>
 
+  <dialog id="terms-dialog" class="result-dialog terms-dialog" closedby="any" aria-labelledby="terms-dialog-title">
+    <form method="dialog" class="terms-card">
+      <button type="submit" value="close" class="dialog-close-btn" aria-label="Close terms and conditions">
+        <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M5 5l10 10M15 5L5 15" />
+        </svg>
+      </button>
+
+      <p class="dialog-badge">CONTEST RULES</p>
+      <h1 id="terms-dialog-title" class="terms-heading">Spencer Mobiles Spinning Wheel Contest — Terms &amp; Conditions</h1>
+
+      <ol class="terms-list">
+        <li>Each mobile number is eligible for only one spin throughout the entire contest.</li>
+        <li>Participants must provide a valid and active mobile number.</li>
+        <li>OTP verification is not required.</li>
+        <li>Participants are responsible for entering the correct mobile number.</li>
+        <li>Winners must share their original winning screenshot directly with Spencer Mobiles through the official WhatsApp number (+91 81298 04357).</li>
+        <li>Winners must provide the same mobile number used during registration.</li>
+        <li>The registered mobile number, spin number and prize must match the database records.</li>
+        <li>Spencer Mobiles reserves the right to contact winners and verify mobile number ownership before handing over prizes.</li>
+        <li>Manipulated screenshots, duplicate entries and fraudulent claims may result in disqualification.</li>
+        <li>A prize will only be approved after successful verification by Spencer Mobiles.</li>
+        <li>Spencer Mobiles reserves the right to reject invalid prize claims.</li>
+      </ol>
+
+      <div class="terms-actions">
+        <button type="submit" value="accept" id="terms-accept-close-btn" class="btn-primary terms-cta" autofocus>
+          I Understand &amp; Accept
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="./config.js"></script>
   <script src="./script.js"></script>
 </body>
 </html>

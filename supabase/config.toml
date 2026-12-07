@@ -1,0 +1,2 @@
+[functions.spin-wheel]
+verify_jwt = false
