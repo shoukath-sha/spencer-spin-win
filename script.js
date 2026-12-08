@@ -11,7 +11,7 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
   /**
-   * Exact 7 wheel segments matching campaign specification:
+   * Exact 7 wheel segments preserved from existing contest configuration:
    * 1. AirPods
    * 2. Wired Headset
    * 3. Phone Case
@@ -100,6 +100,13 @@
   const INNER_R = 64;
 
   // DOM References
+  const snowfallCanvas = document.getElementById('snowfall-canvas');
+  const mainContent = document.getElementById('main-content');
+  const welcomeDialog = document.getElementById('welcome-dialog');
+  const wheelGreeting = document.getElementById('wheel-greeting');
+  const wheelParticipantMeta = document.getElementById('wheel-participant-meta');
+  const wheelChangeDetailsBtn = document.getElementById('wheel-change-details-btn');
+
   const wheelSvg = document.getElementById('prize-wheel-svg');
   const wheelRotor = document.querySelector('.wheel-rotor-wrap');
   const wheelPointer = document.getElementById('wheel-pointer');
@@ -109,6 +116,8 @@
   const viewWinCardBtn = document.getElementById('view-win-card-btn');
 
   const registrationForm = document.getElementById('registration-form');
+  const fullNameInput = document.getElementById('full-name-input');
+  const nameError = document.getElementById('name-error');
   const countryCodeSelect = document.getElementById('country-code');
   const phoneInput = document.getElementById('phone-input');
   const phoneError = document.getElementById('phone-error');
@@ -116,7 +125,6 @@
   const termsError = document.getElementById('terms-error');
   const openTermsBtn = document.getElementById('open-terms-btn');
   const registerSubmitBtn = document.getElementById('register-submit-btn');
-  const changeNumberBtn = document.getElementById('change-number-btn');
   const registrationStatus = document.getElementById('registration-status');
   const turnstileContainer = document.getElementById('turnstile-container');
 
@@ -125,6 +133,7 @@
   const dialogVisual = document.getElementById('dialog-visual');
   const dialogBadge = document.getElementById('dialog-badge');
   const dialogHeading = document.getElementById('dialog-heading');
+  const dialogPrizeHighlight = document.getElementById('dialog-prize-highlight');
   const dialogMessage = document.getElementById('dialog-message');
   const dialogWhatsappBox = document.getElementById('dialog-whatsapp-box');
   const dialogWhatsappLink = document.getElementById('dialog-whatsapp-link');
@@ -138,10 +147,11 @@
   let hasCompletedSessionSpin = false;
   let pointerResetTimer = null;
   let confettiAnimId = null;
+  let nameEdited = false;
   let phoneEdited = false;
 
-  let registeredParticipant = null; // { phoneNumber, countryCode, idempotencyKey }
-  let confirmedWinResult = null; // { phoneNumber, spinNumber, prizeName }
+  let registeredParticipant = null; // { fullName, firstName, phoneNumber, countryCode, idempotencyKey }
+  let confirmedWinResult = null; // { fullName, firstName, phoneNumber, spinNumber, prizeName }
   let turnstileToken = '';
   let turnstileWidgetId = null;
 
@@ -167,6 +177,142 @@
       return window.crypto.randomUUID();
     }
     return `spin_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  }
+
+  /**
+   * Lightweight continuous snowfall animation (pauses when tab is hidden or reduced-motion is set).
+   */
+  function initSnowfall() {
+    if (!snowfallCanvas) return;
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (motionQuery.matches) return;
+
+    const ctx = snowfallCanvas.getContext('2d');
+    if (!ctx) return;
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let animId = null;
+    let lastTime = performance.now();
+
+    const flakeCount = width < 640 ? 38 : 68;
+    const flakes = Array.from({ length: flakeCount }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      radius: 1.3 + Math.random() * 2.8,
+      speedY: 22 + Math.random() * 34,
+      driftAmp: 12 + Math.random() * 18,
+      driftFreq: 0.4 + Math.random() * 0.8,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.35 + Math.random() * 0.52,
+      icyTint: Math.random() > 0.38,
+    }));
+
+    function resize() {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      snowfallCanvas.width = Math.floor(width * dpr);
+      snowfallCanvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+
+    function frame(now) {
+      if (document.hidden || motionQuery.matches) {
+        animId = null;
+        return;
+      }
+
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+
+      ctx.clearRect(0, 0, width, height);
+
+      for (const f of flakes) {
+        f.y += f.speedY * dt;
+        f.phase += f.driftFreq * dt;
+        const xPos = f.x + Math.sin(f.phase) * f.driftAmp;
+
+        if (f.y > height + 10) {
+          f.y = -10;
+          f.x = Math.random() * width;
+        }
+
+        ctx.beginPath();
+        ctx.arc(xPos, f.y, f.radius, 0, Math.PI * 2);
+        ctx.fillStyle = f.icyTint
+          ? `rgba(244, 250, 255, ${f.alpha.toFixed(2)})`
+          : `rgba(191, 217, 239, ${f.alpha.toFixed(2)})`;
+        ctx.fill();
+      }
+
+      animId = window.requestAnimationFrame(frame);
+    }
+
+    function start() {
+      if (animId === null && !document.hidden && !motionQuery.matches) {
+        lastTime = performance.now();
+        animId = window.requestAnimationFrame(frame);
+      }
+    }
+
+    function stop() {
+      if (animId !== null) {
+        window.cancelAnimationFrame(animId);
+        animId = null;
+      }
+    }
+
+    resize();
+    start();
+
+    window.addEventListener('resize', resize, { passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stop();
+      else start();
+    });
+    motionQuery.addEventListener('change', (event) => {
+      if (event.matches) {
+        stop();
+        ctx.clearRect(0, 0, width, height);
+      } else {
+        start();
+      }
+    });
+  }
+
+  /**
+   * Validate participant full name.
+   */
+  function normalizeFullName(rawName) {
+    const normalized = String(rawName || '').trim().replace(/\s+/g, ' ');
+    if (normalized.length < 2) {
+      return {
+        valid: false,
+        normalized: '',
+        firstName: '',
+        error: 'Please enter your full name (at least 2 characters).',
+      };
+    }
+    if (normalized.length > 80) {
+      return {
+        valid: false,
+        normalized: '',
+        firstName: '',
+        error: 'Full name must be 80 characters or fewer.',
+      };
+    }
+    if (!/^[\p{L}\p{M} .'-]+$/u.test(normalized)) {
+      return {
+        valid: false,
+        normalized: '',
+        firstName: '',
+        error: 'Please enter a valid full name using letters and spaces.',
+      };
+    }
+    const firstName = normalized.split(' ')[0] || normalized;
+    return { valid: true, normalized, firstName };
   }
 
   /**
@@ -232,6 +378,18 @@
     return { valid: true, normalized };
   }
 
+  function showNameError(msg) {
+    fullNameInput.setAttribute('aria-invalid', 'true');
+    nameError.textContent = msg;
+    nameError.hidden = false;
+  }
+
+  function clearNameError() {
+    fullNameInput.removeAttribute('aria-invalid');
+    nameError.textContent = '';
+    nameError.hidden = true;
+  }
+
   function showPhoneError(msg) {
     phoneInput.setAttribute('aria-invalid', 'true');
     phoneError.textContent = msg;
@@ -275,7 +433,7 @@
 
   function setSpinControlsEnabled(enabled, labelOverride = '') {
     wheelSpinBtn.disabled = !enabled;
-    heroSpinCta.disabled = isSpinning || hasCompletedSessionSpin;
+    heroSpinCta.disabled = !enabled || isSpinning || hasCompletedSessionSpin;
     wheelSpinBtn.classList.toggle('is-locked', hasCompletedSessionSpin);
     heroSpinCta.classList.toggle('is-locked', hasCompletedSessionSpin);
 
@@ -290,6 +448,59 @@
     }
   }
 
+  function openWelcomeGate() {
+    if (mainContent) {
+      mainContent.classList.add('page-gated');
+      mainContent.setAttribute('inert', '');
+    }
+    if (welcomeDialog && !welcomeDialog.open) {
+      welcomeDialog.returnValue = '';
+      welcomeDialog.showModal();
+    }
+  }
+
+  function transitionToWheelScreen(participant) {
+    if (mainContent) {
+      mainContent.classList.remove('page-gated');
+      mainContent.removeAttribute('inert');
+    }
+
+    if (welcomeDialog && welcomeDialog.open) {
+      welcomeDialog.close('registered');
+    }
+
+    if (wheelGreeting) {
+      wheelGreeting.textContent = `Good luck, ${participant.firstName}! Let's see what Santa has for you!`;
+    }
+    if (wheelParticipantMeta) {
+      wheelParticipantMeta.textContent =
+        `Registered as ${participant.fullName} (${participant.phoneNumber}). You have 1 festive spin—click SPIN to reveal your surprise!`;
+    }
+    if (wheelChangeDetailsBtn) {
+      wheelChangeDetailsBtn.hidden = false;
+    }
+
+    setSpinControlsEnabled(true);
+    wheelStatus.textContent = `Ready, ${participant.firstName}! Press SPIN to try your luck!`;
+
+    if (wheelGreeting) {
+      wheelGreeting.focus({ preventScroll: true });
+    }
+  }
+
+  function transitionToWelcomeScreen() {
+    if (isSpinning || hasCompletedSessionSpin) return;
+    registeredParticipant = null;
+    fullNameInput.disabled = false;
+    phoneInput.disabled = false;
+    countryCodeSelect.disabled = false;
+    termsCheckbox.disabled = false;
+    setRegistrationStatus('', 'neutral');
+    setSpinControlsEnabled(false);
+    openWelcomeGate();
+    fullNameInput.focus();
+  }
+
   function lockAfterCompletedSpin(result) {
     hasCompletedSessionSpin = true;
     setSpinControlsEnabled(false, 'USED');
@@ -297,20 +508,20 @@
     heroSpinCta.setAttribute('aria-disabled', 'true');
 
     if (registerSubmitBtn) registerSubmitBtn.disabled = true;
-    if (changeNumberBtn) changeNumberBtn.hidden = true;
+    if (wheelChangeDetailsBtn) wheelChangeDetailsBtn.hidden = true;
 
     const isWin = result && result.prizeName && result.prizeName !== 'Better Luck Next Time';
     if (isWin) {
       confirmedWinResult = result;
       wheelStatus.textContent =
-        `Confirmed Spin #${result.spinNumber} (${result.phoneNumber}): Won ${result.prizeName}!`;
+        `Congratulations, ${result.firstName}! Spin #${result.spinNumber} awarded ${result.prizeName}!`;
       if (viewWinCardBtn) {
         viewWinCardBtn.hidden = false;
       }
     } else if (result) {
       confirmedWinResult = null;
       wheelStatus.textContent =
-        `Confirmed Spin #${result.spinNumber} (${result.phoneNumber}): Better Luck Next Time. Thank you for participating!`;
+        `Thank you, ${result.firstName}! Spin #${result.spinNumber}: Better Luck Next Time.`;
       if (viewWinCardBtn) {
         viewWinCardBtn.hidden = true;
       }
@@ -389,14 +600,13 @@
 
   async function checkContestStatusOnLoad() {
     if (!isSupabaseConfigured()) {
-      wheelStatus.textContent = 'Register your mobile number to unlock SPIN (configure Supabase in config.js)';
+      setRegistrationStatus('Configure SUPABASE_URL and SUPABASE_ANON_KEY in config.js to enable contest spins.', 'error');
       return;
     }
 
     const res = await callSpinEdgeFunction({ action: 'status' });
     if (res.ok && res.data.contestStatus !== 'active') {
       setRegistrationStatus('The Spencer Mobiles Spinning Wheel Contest is currently closed.', 'error');
-      wheelStatus.textContent = 'Contest is currently closed.';
       if (registerSubmitBtn) registerSubmitBtn.disabled = true;
       setSpinControlsEnabled(false);
     }
@@ -405,10 +615,18 @@
   function validateRegistrationInputs() {
     let firstInvalid = null;
 
+    const nameCheck = normalizeFullName(fullNameInput.value);
+    if (!nameCheck.valid) {
+      showNameError(nameCheck.error);
+      firstInvalid = fullNameInput;
+    } else {
+      clearNameError();
+    }
+
     const phoneCheck = normalizePhoneNumber(phoneInput.value, countryCodeSelect.value);
     if (!phoneCheck.valid) {
       showPhoneError(phoneCheck.error);
-      firstInvalid = phoneInput;
+      if (!firstInvalid) firstInvalid = phoneInput;
     } else {
       clearPhoneError();
     }
@@ -425,78 +643,65 @@
       return null;
     }
 
-    return phoneCheck;
+    return { nameCheck, phoneCheck };
   }
 
   async function handleRegistrationSubmit(event) {
     event.preventDefault();
     if (isSpinning || isSubmittingRegistration || hasCompletedSessionSpin) return;
 
-    const phoneCheck = validateRegistrationInputs();
-    if (!phoneCheck) return;
+    const validated = validateRegistrationInputs();
+    if (!validated) return;
+
+    const { nameCheck, phoneCheck } = validated;
 
     isSubmittingRegistration = true;
     registerSubmitBtn.disabled = true;
     registerSubmitBtn.textContent = 'Checking Eligibility...';
-    setRegistrationStatus('Checking your mobile number with the contest database...', 'neutral');
+    setRegistrationStatus('Verifying your mobile number and saving registration...', 'neutral');
 
     try {
       const res = await callSpinEdgeFunction({
         action: 'register',
+        full_name: nameCheck.normalized,
+        fullName: nameCheck.normalized,
         phoneNumber: phoneCheck.normalized,
         countryCode: countryCodeSelect.value,
         termsAccepted: true,
       });
 
       if (!res.ok) {
-        const msg = res.data?.message || 'Unable to register your mobile number. Please try again.';
+        const msg = res.data?.message || 'Unable to register right now. Please try again.';
         setRegistrationStatus(msg, 'error');
         registeredParticipant = null;
         setSpinControlsEnabled(false);
         return;
       }
 
+      const confirmedName = res.data.full_name || res.data.fullName || nameCheck.normalized;
+      const confirmedFirst = res.data.firstName || nameCheck.firstName;
+      const confirmedPhone = res.data.phoneNumber || phoneCheck.normalized;
+
       registeredParticipant = {
-        phoneNumber: res.data.phoneNumber || phoneCheck.normalized,
+        fullName: confirmedName,
+        firstName: confirmedFirst,
+        phoneNumber: confirmedPhone,
         countryCode: countryCodeSelect.value,
         idempotencyKey: createIdempotencyKey(),
       };
 
-      registrationForm.classList.add('is-registered');
-      phoneInput.disabled = true;
-      countryCodeSelect.disabled = true;
-      termsCheckbox.disabled = true;
-      registerSubmitBtn.hidden = true;
-      changeNumberBtn.hidden = false;
-
       setRegistrationStatus(
         res.data.message ||
-          `Mobile number ${registeredParticipant.phoneNumber} registered (not OTP-verified). Press SPIN to try your luck once!`,
+          `Welcome ${confirmedFirst}! Mobile number ${confirmedPhone} registered (not OTP-verified).`,
         'success'
       );
 
-      setSpinControlsEnabled(true);
-      wheelStatus.textContent = `Ready to spin for ${registeredParticipant.phoneNumber}. Press SPIN!`;
+      transitionToWheelScreen(registeredParticipant);
     } finally {
       isSubmittingRegistration = false;
       registerSubmitBtn.disabled = false;
-      registerSubmitBtn.textContent = 'Register & Unlock Spin';
+      registerSubmitBtn.textContent = 'Join & Spin';
     }
-  }
-
-  function resetRegistrationFormToEditable() {
-    if (isSpinning || hasCompletedSessionSpin) return;
-    registeredParticipant = null;
-    registrationForm.classList.remove('is-registered');
-    phoneInput.disabled = false;
-    countryCodeSelect.disabled = false;
-    termsCheckbox.disabled = false;
-    registerSubmitBtn.hidden = false;
-    changeNumberBtn.hidden = true;
-    setRegistrationStatus('', 'neutral');
-    setSpinControlsEnabled(false);
-    wheelStatus.textContent = 'Register your mobile number to unlock SPIN';
-    phoneInput.focus();
   }
 
   /**
@@ -510,9 +715,6 @@
     return el;
   }
 
-  /**
-   * Convert clockwise angle from 12 o'clock (degrees) to Cartesian SVG coordinates.
-   */
   function polarToCartesian(cx, cy, radius, clockwiseDeg) {
     const rad = ((clockwiseDeg - 90) * Math.PI) / 180;
     return {
@@ -521,9 +723,6 @@
     };
   }
 
-  /**
-   * Build an annular wedge path between startDeg and endDeg.
-   */
   function describeWedge(cx, cy, innerR, outerR, startDeg, endDeg) {
     const outerStart = polarToCartesian(cx, cy, outerR, startDeg);
     const outerEnd = polarToCartesian(cx, cy, outerR, endDeg);
@@ -540,9 +739,6 @@
     ].join(' ');
   }
 
-  /**
-   * Create crisp minimalist vector icon inside a segment group (centered around x=300, y=86).
-   */
   function createSegmentIcon(iconType, color) {
     const g = svgEl('g', {
       transform: 'translate(300, 86)',
@@ -599,7 +795,7 @@
   }
 
   /**
-   * Build the 7-segment SVG wheel once at startup.
+   * Build the 7-segment SVG wheel once at startup (preserving existing prize segments & colors).
    */
   function renderWheel() {
     wheelSvg.replaceChildren();
@@ -609,8 +805,8 @@
         cx: CX,
         cy: CY,
         r: 294,
-        fill: '#1D1D21',
-        stroke: '#36363D',
+        fill: '#062B70',
+        stroke: '#42C7F5',
         'stroke-width': 4,
       })
     );
@@ -672,7 +868,7 @@
         cy: CY,
         r: INNER_R,
         fill: 'none',
-        stroke: '#FFFFFF',
+        stroke: '#F4FAFF',
         'stroke-width': 3,
       })
     );
@@ -683,7 +879,7 @@
         cy: CY,
         r: OUTER_R,
         fill: 'none',
-        stroke: '#FFFFFF',
+        stroke: '#F4FAFF',
         'stroke-width': 3,
       })
     );
@@ -696,16 +892,13 @@
         svgEl('circle', {
           cx: pos.x.toFixed(2),
           cy: pos.y.toFixed(2),
-          r: i % 2 === 0 ? 4.4 : 3,
-          fill: i % 2 === 0 ? '#E5A91A' : '#D4D4D8',
+          r: i % 2 === 0 ? 4.4 : 3.2,
+          fill: i % 2 === 0 ? '#F4C44E' : '#F4FAFF',
         })
       );
     }
   }
 
-  /**
-   * Select target segment index matching the server-confirmed prize.
-   */
   function pickTargetSegmentIndex(prizeName, spinNumber) {
     const matchingIndices = [];
     for (let i = 0; i < SEGMENTS.length; i += 1) {
@@ -714,14 +907,11 @@
       }
     }
     if (matchingIndices.length === 0) {
-      return 1; // Safe fallback to Better Luck Next Time slice
+      return 1;
     }
     return matchingIndices[spinNumber % matchingIndices.length];
   }
 
-  /**
-   * Pulse the top pointer slightly whenever a segment boundary passes 12 o'clock.
-   */
   function triggerPointerTick() {
     if (!wheelPointer) return;
     wheelPointer.classList.add('is-ticking');
@@ -740,9 +930,8 @@
     }
 
     if (!registeredParticipant) {
-      setRegistrationStatus('Please register your mobile number and accept Terms & Conditions before spinning.', 'error');
-      registrationForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      phoneInput.focus();
+      transitionToWelcomeScreen();
+      setRegistrationStatus('Please enter your full name, mobile number, and accept Terms & Conditions first.', 'error');
       return;
     }
 
@@ -753,11 +942,13 @@
 
     isSpinning = true;
     setSpinControlsEnabled(false);
-    if (changeNumberBtn) changeNumberBtn.disabled = true;
+    if (wheelChangeDetailsBtn) wheelChangeDetailsBtn.disabled = true;
     wheelStatus.textContent = 'Securing your spin and allocating result...';
 
     const res = await callSpinEdgeFunction({
       action: 'spin',
+      full_name: registeredParticipant.fullName,
+      fullName: registeredParticipant.fullName,
       phoneNumber: registeredParticipant.phoneNumber,
       countryCode: registeredParticipant.countryCode,
       termsAccepted: true,
@@ -767,7 +958,7 @@
 
     if (!res.ok) {
       isSpinning = false;
-      if (changeNumberBtn) changeNumberBtn.disabled = false;
+      if (wheelChangeDetailsBtn) wheelChangeDetailsBtn.disabled = false;
 
       const code = res.data?.code || '';
       const message = res.data?.message || 'Unable to process spin right now. Please try again.';
@@ -775,26 +966,25 @@
       if (code === 'ALREADY_PARTICIPATED') {
         hasCompletedSessionSpin = true;
         setSpinControlsEnabled(false, 'USED');
-        setRegistrationStatus(message, 'error');
         wheelStatus.textContent = message;
         return;
       }
 
       if (code === 'CONTEST_CLOSED') {
         setSpinControlsEnabled(false);
-        setRegistrationStatus(message, 'error');
         wheelStatus.textContent = message;
         return;
       }
 
-      // Allow retry with same idempotencyKey on transient network/DB errors
       setSpinControlsEnabled(true);
-      setRegistrationStatus(message, 'error');
       wheelStatus.textContent = message;
       return;
     }
 
+    const confirmedName = res.data.full_name || res.data.fullName || registeredParticipant.fullName;
     const confirmed = {
+      fullName: confirmedName,
+      firstName: res.data.firstName || (confirmedName.split(' ')[0] || registeredParticipant.firstName),
       phoneNumber: res.data.phoneNumber || registeredParticipant.phoneNumber,
       spinNumber: Number(res.data.spinNumber),
       prizeName: String(res.data.prizeName || 'Better Luck Next Time'),
@@ -823,7 +1013,7 @@
     const startRotation = currentRotation;
     const finalRotation = startRotation + extraTurns * 360 + deltaMod;
 
-    wheelStatus.textContent = 'Spinning the wheel...';
+    wheelStatus.textContent = `Spinning for ${confirmed.firstName}...`;
 
     let lastBoundaryStep = Math.floor(startRotation / SLICE_DEG);
     const startTime = performance.now();
@@ -880,14 +1070,16 @@
   }
 
   /**
-   * Populate and display the native <dialog> modal with the confirmed Supabase result.
+   * Populate and display the festive Blue Christmas <dialog> modal with confirmed Supabase result.
    */
   function openResultDialog(result, options = {}) {
     const isWin = result.prizeName !== 'Better Luck Next Time';
     const celebrate = options.celebrate !== false;
 
     dialogVisual.replaceChildren();
-    dialogVisual.className = isWin ? 'dialog-visual dialog-visual--win' : 'dialog-visual';
+    dialogVisual.className = isWin
+      ? 'dialog-visual dialog-visual--win'
+      : 'dialog-visual dialog-visual--soft';
     dialogBadge.className = isWin ? 'dialog-badge dialog-badge--win' : 'dialog-badge';
 
     if (isWin) {
@@ -898,10 +1090,14 @@
       img.height = 600;
       dialogVisual.appendChild(img);
 
-      dialogBadge.textContent = `PRIZE UNLOCKED • SPIN #${result.spinNumber}`;
-      dialogHeading.textContent = "Congratulations! You've Won!";
+      dialogBadge.textContent = `CHRISTMAS GIFT UNLOCKED • SPIN #${result.spinNumber}`;
+      dialogHeading.textContent = `Congratulations, ${result.firstName}! You've Won!`;
+      if (dialogPrizeHighlight) {
+        dialogPrizeHighlight.textContent = result.prizeName;
+        dialogPrizeHighlight.hidden = false;
+      }
       dialogMessage.textContent =
-        `Registered Mobile: ${result.phoneNumber}. Your lucky spin (#${result.spinNumber}) has rewarded you with a ${result.prizeName} from Spencer Mobiles.`;
+        `Registered Mobile: ${result.phoneNumber}. Take a screenshot of this popup and claim your ${result.prizeName} from Spencer Mobiles.`;
 
       dialogWhatsappLink.href = buildWhatsAppClaimUrl(result);
       dialogWhatsappBox.hidden = false;
@@ -911,28 +1107,31 @@
       }
     } else {
       dialogWhatsappBox.hidden = true;
+      if (dialogPrizeHighlight) {
+        dialogPrizeHighlight.textContent = '';
+        dialogPrizeHighlight.hidden = true;
+      }
 
       const svg = svgEl('svg', {
         viewBox: '0 0 48 48',
-        width: 48,
-        height: 48,
+        width: 52,
+        height: 52,
         fill: 'none',
-        stroke: '#005C8C',
-        'stroke-width': 2.5,
+        stroke: '#062B70',
+        'stroke-width': 2.3,
         'stroke-linecap': 'round',
         'stroke-linejoin': 'round',
         'aria-hidden': 'true',
       });
-      svg.appendChild(svgEl('circle', { cx: 24, cy: 24, r: 17 }));
-      svg.appendChild(svgEl('path', { d: 'M17 26.5c1.8 3.2 4.3 4.5 7 4.5s5.2-1.3 7-4.5' }));
-      svg.appendChild(svgEl('circle', { cx: 18.5, cy: 19.5, r: 1.5, fill: '#005C8C', stroke: 'none' }));
-      svg.appendChild(svgEl('circle', { cx: 29.5, cy: 19.5, r: 1.5, fill: '#005C8C', stroke: 'none' }));
+      // Friendly winter snowflake icon
+      svg.appendChild(svgEl('path', { d: 'M24 6v36M8.4 15l31.2 18M39.6 15L8.4 33' }));
+      svg.appendChild(svgEl('path', { d: 'M20 10l4 4 4-4M20 38l4-4 4 4M11 19l5-1-2-5M37 29l-5 1 2 5M37 19l-5-1 2-5M11 29l5 1-2 5' }));
       dialogVisual.appendChild(svg);
 
       dialogBadge.textContent = `SPIN #${result.spinNumber} COMPLETED`;
       dialogHeading.textContent = 'Better Luck Next Time!';
       dialogMessage.textContent =
-        'Thank you for participating! Keep enjoying exciting offers from Spencer Mobiles.';
+        `Warm Christmas wishes, ${result.firstName}! Thank you for celebrating with Spencer Mobiles—stay tuned for more winter offers.`;
     }
 
     resultDialog.returnValue = '';
@@ -940,7 +1139,7 @@
   }
 
   /**
-   * Lightweight canvas confetti celebration for prize winners.
+   * Celebratory colourful paper confetti burst for winners.
    */
   function launchConfetti() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -962,25 +1161,25 @@
     confettiCanvas.height = height * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const colors = ['#D61A21', '#005C8C', '#E5A91A', '#161618', '#FFFFFF'];
-    const particles = Array.from({ length: 110 }, () => {
-      const angle = (Math.random() * Math.PI) / 1.4 - Math.PI / 2.8;
-      const speed = 5 + Math.random() * 9;
+    const colors = ['#F4C44E', '#42C7F5', '#F4FAFF', '#BFD9EF', '#087ED1', '#D61A21'];
+    const particles = Array.from({ length: 120 }, () => {
+      const angle = (Math.random() * Math.PI) / 1.35 - Math.PI / 2.7;
+      const speed = 5.5 + Math.random() * 9.5;
       return {
         x: width * (0.2 + Math.random() * 0.6),
-        y: height * 0.15 + Math.random() * 40,
-        vx: Math.sin(angle) * speed + (Math.random() - 0.5) * 4,
-        vy: -Math.cos(angle) * speed * 0.55 - Math.random() * 3,
-        size: 6 + Math.random() * 6,
+        y: height * 0.16 + Math.random() * 36,
+        vx: Math.sin(angle) * speed + (Math.random() - 0.5) * 4.5,
+        vy: -Math.cos(angle) * speed * 0.55 - Math.random() * 3.5,
+        size: 6 + Math.random() * 7,
         tilt: Math.random() * Math.PI * 2,
-        tiltSpeed: (Math.random() - 0.5) * 0.18,
+        tiltSpeed: (Math.random() - 0.5) * 0.2,
         color: colors[Math.floor(Math.random() * colors.length)],
         alpha: 1,
       };
     });
 
     const start = performance.now();
-    const maxDuration = 3200;
+    const maxDuration = 3400;
 
     function tick(now) {
       const elapsed = now - start;
@@ -993,8 +1192,8 @@
         p.vy += 0.24;
         p.vx *= 0.99;
         p.tilt += p.tiltSpeed;
-        if (elapsed > 2000) {
-          p.alpha = Math.max(0, 1 - (elapsed - 2000) / 1200);
+        if (elapsed > 2100) {
+          p.alpha = Math.max(0, 1 - (elapsed - 2100) / 1300);
         }
 
         if (p.y < height + 30 && p.alpha > 0.02) {
@@ -1123,7 +1322,20 @@
     });
   }
 
-  // Accessible blur/input form validation
+  // Accessible blur/input validation
+  fullNameInput.addEventListener('input', () => {
+    nameEdited = true;
+    clearNameError();
+  });
+
+  fullNameInput.addEventListener('blur', () => {
+    if (!nameEdited || !fullNameInput.value.trim()) return;
+    const check = normalizeFullName(fullNameInput.value);
+    if (!check.valid) {
+      showNameError(check.error);
+    }
+  });
+
   phoneInput.addEventListener('input', () => {
     phoneEdited = true;
     clearPhoneError();
@@ -1158,19 +1370,19 @@
     });
   }
 
+  if (welcomeDialog) {
+    welcomeDialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+    });
+  }
+
   registrationForm.addEventListener('submit', handleRegistrationSubmit);
-  changeNumberBtn.addEventListener('click', resetRegistrationFormToEditable);
+  if (wheelChangeDetailsBtn) {
+    wheelChangeDetailsBtn.addEventListener('click', transitionToWelcomeScreen);
+  }
 
   wheelSpinBtn.addEventListener('click', handleSpinRequest);
-  heroSpinCta.addEventListener('click', () => {
-    if (!registeredParticipant && !hasCompletedSessionSpin) {
-      setRegistrationStatus('Register your mobile number and accept Terms & Conditions to spin.', 'neutral');
-      registrationForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      phoneInput.focus();
-      return;
-    }
-    handleSpinRequest();
-  });
+  heroSpinCta.addEventListener('click', handleSpinRequest);
 
   if (viewWinCardBtn) {
     viewWinCardBtn.addEventListener('click', () => {
@@ -1180,9 +1392,11 @@
     });
   }
 
-  // Initialize wheel & spin gate
+  // Initialize snowfall, wheel, and mandatory welcome popup gate
+  initSnowfall();
   renderWheel();
   setSpinControlsEnabled(false);
+  openWelcomeGate();
   initTurnstileIfConfigured();
   checkContestStatusOnLoad();
 })();

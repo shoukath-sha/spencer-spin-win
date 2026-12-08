@@ -142,14 +142,15 @@ function createSelect(options, currentValue, ariaLabel) {
 }
 
 function getFilteredRecords() {
-  const phoneQuery = filterPhone.value.trim().toLowerCase();
+  const query = filterPhone.value.trim().toLowerCase();
   const prizeFilter = filterPrize.value;
   const dateFilter = filterDate.value;
   const claimFilter = filterClaimStatus.value;
 
   return allSpinRecords.filter((rec) => {
+    const name = String(rec.participant_name || '').toLowerCase();
     const phone = String(rec.participant_phone || '').toLowerCase();
-    if (phoneQuery && !phone.includes(phoneQuery)) return false;
+    if (query && !name.includes(query) && !phone.includes(query)) return false;
     if (prizeFilter !== 'all' && rec.prize_name !== prizeFilter) return false;
     if (claimFilter !== 'all' && rec.prize_claim_status !== claimFilter) return false;
     if (dateFilter && toLocalDateKey(rec.created_at) !== dateFilter) return false;
@@ -226,6 +227,7 @@ function renderSummaryAndInventory() {
 function openParticipantDetail(record) {
   detailList.replaceChildren();
   const fields = [
+    ['Participant Name', record.participant_name || '—'],
     ['Mobile Number', record.participant_phone || '—'],
     ['Participant ID', record.participant_id || '—'],
     ['Spin Number', `#${record.spin_number}`],
@@ -260,7 +262,7 @@ function renderRecordsTable() {
   if (filtered.length === 0) {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
-    td.colSpan = 9;
+    td.colSpan = 10;
     td.className = 'empty-cell';
     td.textContent = 'No participant records match your filters.';
     tr.appendChild(td);
@@ -273,6 +275,9 @@ function renderRecordsTable() {
 
     const tdSpin = document.createElement('td');
     tdSpin.textContent = `#${rec.spin_number}`;
+
+    const tdName = document.createElement('td');
+    tdName.textContent = rec.participant_name || '—';
 
     const tdPhone = document.createElement('td');
     tdPhone.textContent = rec.participant_phone || '—';
@@ -362,6 +367,7 @@ function renderRecordsTable() {
 
     tr.append(
       tdSpin,
+      tdName,
       tdPhone,
       tdPid,
       tdPrize,
@@ -384,7 +390,7 @@ async function loadDashboardData() {
       supabase.from('contest_settings').select('*').eq('id', 1).single(),
       supabase
         .from('participants')
-        .select('id, phone_number, created_at, terms_accepted, terms_accepted_at, participation_status')
+        .select('id, full_name, phone_number, created_at, terms_accepted, terms_accepted_at, participation_status')
         .order('created_at', { ascending: false }),
       supabase
         .from('spin_records')
@@ -406,6 +412,7 @@ async function loadDashboardData() {
       const p = participantById.get(sr.participant_id);
       return {
         ...sr,
+        participant_name: p && p.full_name ? p.full_name : '—',
         participant_phone: p ? p.phone_number : 'Unknown',
         terms_accepted: p ? p.terms_accepted : false,
         terms_accepted_at: p ? p.terms_accepted_at : null,
@@ -465,6 +472,7 @@ function exportFilteredCsv() {
   const rows = getFilteredRecords();
   const header = [
     'Spin Number',
+    'Participant Name',
     'Mobile Number',
     'Participant ID',
     'Prize Won',
@@ -481,6 +489,7 @@ function exportFilteredCsv() {
   for (const r of rows) {
     lines.push([
       r.spin_number,
+      escapeCsv(r.participant_name),
       escapeCsv(r.participant_phone),
       escapeCsv(r.participant_id),
       escapeCsv(r.prize_name),

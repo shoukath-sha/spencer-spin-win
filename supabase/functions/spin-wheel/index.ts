@@ -170,6 +170,48 @@ function normalizePhoneNumber(rawPhone: unknown, rawCountryCode: unknown): {
   return { valid: true, normalized: cleaned };
 }
 
+function normalizeFullName(rawName: unknown): {
+  valid: boolean;
+  normalized: string;
+  firstName: string;
+  error?: string;
+} {
+  if (typeof rawName !== 'string') {
+    return { valid: false, normalized: '', firstName: '', error: 'Please enter your full name.' };
+  }
+
+  const normalized = rawName.trim().replace(/\s+/g, ' ');
+  if (normalized.length < 2) {
+    return {
+      valid: false,
+      normalized: '',
+      firstName: '',
+      error: 'Please enter your full name (at least 2 characters).',
+    };
+  }
+
+  if (normalized.length > 80) {
+    return {
+      valid: false,
+      normalized: '',
+      firstName: '',
+      error: 'Full name must be 80 characters or fewer.',
+    };
+  }
+
+  if (!/^[\p{L}\p{M} .'-]+$/u.test(normalized)) {
+    return {
+      valid: false,
+      normalized: '',
+      firstName: '',
+      error: 'Please enter a valid full name using letters and spaces.',
+    };
+  }
+
+  const firstName = normalized.split(' ')[0] || normalized;
+  return { valid: true, normalized, firstName };
+}
+
 function getClientIp(req: Request): string {
   const forwarded = req.headers.get('x-forwarded-for') || '';
   const firstIp = forwarded.split(',')[0]?.trim();
@@ -339,8 +381,20 @@ Deno.serve(async (req) => {
     );
   }
 
-  // Action 1: Register mobile number (without OTP) & check eligibility
+  // Action 1: Register full name + mobile number (without OTP) & check eligibility
   if (action === 'check' || action === 'register') {
+    const nameCheck = normalizeFullName(body.full_name ?? body.fullName);
+    if (!nameCheck.valid) {
+      return respond(
+        {
+          ok: false,
+          code: 'INVALID_NAME',
+          message: nameCheck.error,
+        },
+        400
+      );
+    }
+
     if (body.termsAccepted !== true) {
       return respond(
         {
@@ -354,7 +408,7 @@ Deno.serve(async (req) => {
 
     const { data: existing, error: lookupError } = await supabaseAdmin
       .from('participants')
-      .select('id, participation_status')
+      .select('id, full_name, participation_status')
       .eq('phone_number', normalizedPhone)
       .maybeSingle();
 
@@ -378,11 +432,14 @@ Deno.serve(async (req) => {
       );
     }
 
+    let storedFullName = nameCheck.normalized;
+
     if (!existing) {
       const nowIso = new Date().toISOString();
       const { error: insertError } = await supabaseAdmin
         .from('participants')
         .insert({
+          full_name: nameCheck.normalized,
           phone_number: normalizedPhone,
           terms_accepted: true,
           terms_accepted_at: nowIso,
@@ -399,7 +456,7 @@ Deno.serve(async (req) => {
       if (insertError && insertError.code === '23505') {
         const { data: raced } = await supabaseAdmin
           .from('participants')
-          .select('participation_status')
+          .select('full_name, participation_status')
           .eq('phone_number', normalizedPhone)
           .maybeSingle();
         if (raced && raced.participation_status !== 'registered') {
@@ -414,19 +471,52 @@ Deno.serve(async (req) => {
             409
           );
         }
+        if (raced && typeof raced.full_name === 'string' && raced.full_name.trim()) {
+          storedFullName = raced.full_name.trim();
+        }
+      }
+    } else {
+      const existingName = typeof existing.full_name === 'string' ? existing.full_name.trim() : '';
+      if (existingName) {
+        // Preserve existing participant's registered name; never overwrite it
+        storedFullName = existingName;
+      } else {
+        await supabaseAdmin
+          .from('participants')
+          .update({ full_name: nameCheck.normalized })
+          .eq('id', existing.id)
+          .eq('participation_status', 'registered')
+          .is('full_name', null);
       }
     }
+
+    const storedFirstName = storedFullName.split(' ')[0] || storedFullName;
 
     return respond({
       ok: true,
       eligible: true,
+      full_name: storedFullName,
+      fullName: storedFullName,
+      firstName: storedFirstName,
       phoneNumber: normalizedPhone,
-      message: `Mobile number ${normalizedPhone} is registered (not OTP-verified). Press SPIN to try your luck once!`,
+      message: `Welcome ${storedFirstName}! Mobile number ${normalizedPhone} is registered (not OTP-verified). Ready to spin!`,
     });
   }
 
   // Action 2: Execute atomic spin allocation
   if (action === 'spin') {
+    const nameCheck = normalizeFullName(body.full_name ?? body.fullName);
+    if (!nameCheck.valid) {
+      return respond(
+        {
+          ok: false,
+          code: 'INVALID_NAME',
+          message: nameCheck.error,
+        },
+        400
+      );
+    }
+
     if (body.termsAccepted !== true) {
       return respond(
         {
@@ -458,9 +548,11 @@ Deno.serve(async (req) => {
       p_phone_number: normalizedPhone,
       p_terms_accepted: true,
       p_idempotency_key: idempotencyKey,
+      p_full_name: nameCheck.normalized,
     });
 
     if (rpcError || !rpcResult) {
+      console.error('process_spin_attempt error:', rpcError?.code, rpcError?.message);
       return respond(
         {
           ok: false,
@@ -481,10 +573,18 @@ Deno.serve(async (req) => {
       return respond(rpcResult, status);
     }
 
+    const storedFullName = typeof rpcResult.full_name === 'string' && rpcResult.full_name.trim()
+      ? rpcResult.full_name.trim()
+      : nameCheck.normalized;
+    const storedFirstName = storedFullName.split(' ')[0] || storedFullName;
+
     return respond({
       ok: true,
       idempotentReplay: Boolean(rpcResult.idempotent_replay),
       participantId: rpcResult.participant_id,
+      full_name: storedFullName,
+      fullName: storedFullName,
+      firstName: storedFirstName,
       phoneNumber: rpcResult.phone_number,
       spinNumber: rpcResult.spin_number,
       prizeName: rpcResult.prize_name,

@@ -206,13 +206,13 @@
         <search class="filters-bar" aria-label="Search and filter participant records">
           <form id="records-filter-form" class="filters-grid">
             <div class="filter-field">
-              <label for="filter-phone" class="filter-label">Search Mobile Number</label>
+              <label for="filter-phone" class="filter-label">Search Name or Mobile</label>
               <input
                 type="search"
                 id="filter-phone"
-                name="phone"
+                name="query"
                 class="form-input form-input--compact"
-                placeholder="+91 98765..."
+                placeholder="Name or +91 98765..."
                 autocorrect="off"
                 autocapitalize="none"
                 spellcheck="false"
@@ -261,6 +261,7 @@
             <thead>
               <tr>
                 <th scope="col">Spin #</th>
+                <th scope="col">Participant Name</th>
                 <th scope="col">Mobile Number</th>
                 <th scope="col">Participant ID</th>
                 <th scope="col">Prize Won</th>

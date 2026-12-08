@@ -25,7 +25,8 @@ Promotional Spin & Win contest website for **Spencer Mobiles** (`https://spencer
 └── supabase/
     ├── config.toml                      # Edge Function config (verify_jwt = false for public participant API)
     ├── migrations/
-    │   └── 001_init.sql                 # Tables, constraints, atomic RPC, rate limits & strict RLS policies
+    │   ├── 001_init.sql                 # Tables, constraints, atomic RPC, rate limits & strict RLS policies
+    │   └── 002_add_full_name.sql        # Additive migration adding participants.full_name & updating RPC
     └── functions/
         └── spin-wheel/
             └── index.ts                 # Edge Function for phone normalization, eligibility check & atomic spin
@@ -39,10 +40,11 @@ Promotional Spin & Win contest website for **Spencer Mobiles** (`https://spencer
 1. Sign in at [supabase.com](https://supabase.com/) and create a new project (e.g., `spencer-spin-win`).
 2. Note your **Project URL** (`https://<PROJECT_REF>.supabase.co`), **Publishable / Anon Key**, and **Project Ref** from **Project Settings → API**.
 
-### Step 2: Run the SQL Schema & RLS Policies
+### Step 2: Run the SQL Schema & Migrations
 1. Open **SQL Editor** in your Supabase Dashboard.
-2. Paste the entire contents of [supabase/migrations/001_init.sql](file:///d:/3BP/sencersample/supabase/migrations/001_init.sql) and click **Run**.
-3. Verify in **Table Editor** that `participants`, `spin_records`, `contest_settings`, `admin_users`, and `spin_rate_limits` exist and `contest_settings` has row `id = 1` (`contest_status = 'active'`).
+2. Paste and run [supabase/migrations/001_init.sql](file:///d:/3BP/sencersample/supabase/migrations/001_init.sql) (for a fresh project).
+3. Paste and run [supabase/migrations/002_add_full_name.sql](file:///d:/3BP/sencersample/supabase/migrations/002_add_full_name.sql) to add `participants.full_name` and update `process_spin_attempt` without modifying existing records.
+4. Verify in **Table Editor** that `participants` (including `full_name`), `spin_records`, `contest_settings`, `admin_users`, and `spin_rate_limits` exist and `contest_settings` has row `id = 1` (`contest_status = 'active'`).
 
 ### Step 3: Create an Administrator Account
 1. Go to **Authentication → Users → Add user → Create new user** and create an admin email + password.
