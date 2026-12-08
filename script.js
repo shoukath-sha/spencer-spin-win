@@ -137,6 +137,7 @@
   const dialogMessage = document.getElementById('dialog-message');
   const dialogWhatsappBox = document.getElementById('dialog-whatsapp-box');
   const dialogWhatsappLink = document.getElementById('dialog-whatsapp-link');
+  const dialogWhatsappNote = document.getElementById('dialog-whatsapp-note');
   const confettiCanvas = document.getElementById('confetti-canvas');
 
   const termsDialog = document.getElementById('terms-dialog');
@@ -152,6 +153,7 @@
 
   let registeredParticipant = null; // { fullName, firstName, phoneNumber, countryCode, idempotencyKey }
   let confirmedWinResult = null; // { fullName, firstName, phoneNumber, spinNumber, prizeName }
+  let cachedGiftScreenshot = null; // { spinNumber, blob, fileName }
   let turnstileToken = '';
   let turnstileWidgetId = null;
 
@@ -1057,16 +1059,204 @@
     const message = [
       'Hello Spencer Mobiles! I participated in your spinning wheel contest.',
       '',
+      ...(result.fullName ? [`Participant Name: ${result.fullName}`, ''] : []),
       `Registered Mobile Number: ${result.phoneNumber}`,
       '',
       `Spin Number: ${result.spinNumber}`,
       '',
       `Prize Won: ${result.prizeName}`,
       '',
-      'I am attaching my original winning screenshot for prize verification. Please verify my participation and guide me through the prize collection process.',
+      'I am attaching my gift screenshot for prize verification. Please verify my participation and guide me through the prize collection process.',
     ].join('\n');
 
     return `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+  }
+
+  function loadSameOriginImage(src) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  function drawRoundedRectPath(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+  }
+
+  /**
+   * Render a crisp PNG gift screenshot of the winning prize card for WhatsApp claim attachment.
+   */
+  async function generateGiftScreenshotBlob(result) {
+    const width = 900;
+    const height = 1080;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    // Blue Christmas background gradient
+    const bgGrad = ctx.createLinearGradient(0, 0, width, height);
+    bgGrad.addColorStop(0, '#041d4d');
+    bgGrad.addColorStop(0.5, '#0a3c93');
+    bgGrad.addColorStop(1, '#062b70');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle radial glow behind prize
+    const glow = ctx.createRadialGradient(450, 320, 30, 450, 320, 320);
+    glow.addColorStop(0, 'rgba(66, 199, 245, 0.35)');
+    glow.addColorStop(1, 'rgba(66, 199, 245, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, width, height);
+
+    // Card container frame
+    drawRoundedRectPath(ctx, 44, 44, width - 88, height - 88, 34);
+    ctx.fillStyle = 'rgba(10, 48, 122, 0.84)';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(191, 217, 239, 0.45)';
+    ctx.stroke();
+
+    // Header brand logo + Christmas badge
+    const [logoImg, prizeImg] = await Promise.all([
+      loadSameOriginImage('./assets/logo-white.png'),
+      loadSameOriginImage(PRIZE_IMAGES[result.prizeName] || './assets/prizes/phone-case.png'),
+    ]);
+
+    if (logoImg) {
+      const logoH = 38;
+      const logoW = (logoImg.width / Math.max(logoImg.height, 1)) * logoH;
+      ctx.drawImage(logoImg, 86, 86, logoW, logoH);
+    } else {
+      ctx.fillStyle = '#F4FAFF';
+      ctx.font = '700 30px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('SPENCER MOBILES', 86, 114);
+    }
+
+    drawRoundedRectPath(ctx, 560, 82, 254, 46, 23);
+    ctx.fillStyle = 'rgba(244, 196, 78, 0.18)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(244, 196, 78, 0.65)';
+    ctx.stroke();
+    ctx.fillStyle = '#F4C44E';
+    ctx.font = '700 18px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`CHRISTMAS SPIN #${result.spinNumber}`, 687, 111);
+
+    // Circular prize showcase
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(450, 308, 134, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#F4C44E';
+    ctx.stroke();
+    ctx.clip();
+    if (prizeImg) {
+      ctx.drawImage(prizeImg, 336, 194, 228, 228);
+    }
+    ctx.restore();
+
+    // Titles & Prize Pill
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#42C7F5';
+    ctx.font = '700 22px system-ui, sans-serif';
+    ctx.fillText('CHRISTMAS GIFT UNLOCKED', 450, 492);
+
+    ctx.fillStyle = '#F4FAFF';
+    ctx.font = '700 44px system-ui, sans-serif';
+    ctx.fillText(`Congratulations, ${result.firstName}!`, 450, 548);
+
+    drawRoundedRectPath(ctx, 240, 578, 420, 64, 32);
+    ctx.fillStyle = 'rgba(244, 196, 78, 0.22)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#F4C44E';
+    ctx.stroke();
+    ctx.fillStyle = '#F4C44E';
+    ctx.font = '800 32px system-ui, sans-serif';
+    ctx.fillText(result.prizeName, 450, 621);
+
+    // Verification summary box
+    drawRoundedRectPath(ctx, 90, 682, 720, 224, 22);
+    ctx.fillStyle = 'rgba(4, 29, 77, 0.68)';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(191, 217, 239, 0.3)';
+    ctx.stroke();
+
+    const rows = [
+      ['Participant Name', result.fullName || result.firstName || 'Guest'],
+      ['Registered Mobile', result.phoneNumber],
+      ['Spin Number', `#${result.spinNumber}`],
+      ['Prize Won', result.prizeName],
+    ];
+    rows.forEach(([label, val], idx) => {
+      const y = 732 + idx * 48;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#BFD9EF';
+      ctx.font = '500 22px system-ui, sans-serif';
+      ctx.fillText(label, 126, y);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#F4FAFF';
+      ctx.font = '700 23px system-ui, sans-serif';
+      ctx.fillText(String(val), 774, y);
+    });
+
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#9BC0E0';
+    ctx.font = '500 19px system-ui, sans-serif';
+    ctx.fillText('Official Spencer Mobiles Contest Gift Card • Claim via WhatsApp (+91 81298 04357)', 450, 968);
+
+    return new Promise((resolve) => {
+      canvas.toBlob((blob) => resolve(blob || null), 'image/png');
+    });
+  }
+
+  function triggerGiftScreenshotDownload(blob, fileName) {
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 4000);
+  }
+
+  async function copyGiftScreenshotToClipboard(blob) {
+    if (!navigator.clipboard?.write || typeof window.ClipboardItem !== 'function') {
+      return false;
+    }
+    try {
+      await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function prepareGiftScreenshot(result) {
+    const fileName = `spencer-gift-spin-${result.spinNumber}.png`;
+    const blob = await generateGiftScreenshotBlob(result);
+    if (!blob) return null;
+    cachedGiftScreenshot = { spinNumber: result.spinNumber, blob, fileName };
+    return cachedGiftScreenshot;
   }
 
   /**
@@ -1097,10 +1287,15 @@
         dialogPrizeHighlight.hidden = false;
       }
       dialogMessage.textContent =
-        `Registered Mobile: ${result.phoneNumber}. Take a screenshot of this popup and claim your ${result.prizeName} from Spencer Mobiles.`;
+        `Registered Mobile: ${result.phoneNumber}. Tap the WhatsApp icon below to send your gift screenshot to Spencer Mobiles (+91 81298 04357).`;
 
       dialogWhatsappLink.href = buildWhatsAppClaimUrl(result);
+      if (dialogWhatsappNote) {
+        dialogWhatsappNote.textContent =
+          'Tap the WhatsApp icon to capture your gift screenshot & open WhatsApp (+91 81298 04357).';
+      }
       dialogWhatsappBox.hidden = false;
+      prepareGiftScreenshot(result);
 
       if (celebrate) {
         launchConfetti();
@@ -1383,6 +1578,37 @@
 
   wheelSpinBtn.addEventListener('click', handleSpinRequest);
   heroSpinCta.addEventListener('click', handleSpinRequest);
+
+  if (dialogWhatsappLink) {
+    dialogWhatsappLink.addEventListener('click', () => {
+      if (!confirmedWinResult) return;
+
+      const shot = cachedGiftScreenshot && cachedGiftScreenshot.spinNumber === confirmedWinResult.spinNumber
+        ? cachedGiftScreenshot
+        : null;
+
+      if (shot) {
+        triggerGiftScreenshotDownload(shot.blob, shot.fileName);
+        copyGiftScreenshotToClipboard(shot.blob).then((copied) => {
+          if (dialogWhatsappNote) {
+            dialogWhatsappNote.textContent = copied
+              ? `Gift screenshot copied & saved (${shot.fileName})! Paste or attach it in WhatsApp (+91 81298 04357) and tap Send.`
+              : `Gift screenshot saved (${shot.fileName})! Attach it in WhatsApp (+91 81298 04357) and tap Send.`;
+          }
+        });
+      } else {
+        prepareGiftScreenshot(confirmedWinResult).then((readyShot) => {
+          if (!readyShot) return;
+          triggerGiftScreenshotDownload(readyShot.blob, readyShot.fileName);
+          copyGiftScreenshotToClipboard(readyShot.blob);
+          if (dialogWhatsappNote) {
+            dialogWhatsappNote.textContent =
+              `Gift screenshot saved (${readyShot.fileName})! Attach it in WhatsApp (+91 81298 04357) and tap Send.`;
+          }
+        });
+      }
+    });
+  }
 
   if (viewWinCardBtn) {
     viewWinCardBtn.addEventListener('click', () => {
